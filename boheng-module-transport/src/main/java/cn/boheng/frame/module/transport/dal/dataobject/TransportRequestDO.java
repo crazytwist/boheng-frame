@@ -49,10 +49,6 @@ public class TransportRequestDO extends TenantBaseDO {
      */
     private Long experimentId;
     /**
-     * 流程执行编号。
-     */
-    private Long executionId;
-    /**
      * 优先级。
      */
     private Integer priority;

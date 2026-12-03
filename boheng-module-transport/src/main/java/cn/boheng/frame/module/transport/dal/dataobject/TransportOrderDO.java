@@ -13,6 +13,12 @@ public class TransportOrderDO extends TenantBaseDO {
     /** 主键。 */ @TableId(type = IdType.ASSIGN_ID) private Long id;
     /** 运输单号。 */ private String orderNo;
     /** 来源需求。 */ private Long requestId;
+    /** 同一需求内的执行顺序。 */ private Integer sequenceNo;
+    /** 命中的工艺编码快照。 */ private String routeCode;
+    /** 托板类型快照。 */ private String plateType;
+    /** 计划装载件数。 */ private Integer targetItemCount;
+    /** 已装载件数。 */ private Integer loadedItemCount;
+    /** 当前装载轮次。 */ private Integer currentCycleNo;
     /** 方案版本。 */ private Integer planVersion;
     /** 执行器类型。 */ private String primaryExecutorType;
     /** 执行器 ID。 */ private Long primaryExecutorId;

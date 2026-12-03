@@ -15,6 +15,7 @@ public class TransportItemDO extends TenantBaseDO {
     /** 明细编号。 */ private String itemNo;
     /** 运输单。 */ private Long orderId;
     /** 需求。 */ private Long requestId;
+    /** 装载轮次。 */ private Integer loadCycleNo;
     /** 物料实例。 */ private Long materialInstanceId;
     /** 载具。 */ private Long loadUnitId;
     /** 载具编码。 */ private String loadUnitCode;

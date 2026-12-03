@@ -12,7 +12,7 @@ import lombok.*;
 @TableName("transport_route_config")
 public class TransportRouteConfigDO extends TenantBaseDO {
     /** 主键。 */
-    @TableId(type = IdType.AUTO) private Long id;
+    @TableId(type = IdType.ASSIGN_ID) private Long id;
     /** 路线编码。 */
     private String routeCode;
     /** 路线名称。 */
@@ -23,14 +23,14 @@ public class TransportRouteConfigDO extends TenantBaseDO {
     private String sourceType;
     /** 起点站点编码。 */
     private String sourceStationCode;
-    /** 起点区域编码。 */
-    private String sourceAreaCode;
+    /** 起点区域编码，对应 source_zone_code。 */
+    private String sourceZoneCode;
     /** 终点类型。 */
     private String targetType;
     /** 终点站点编码。 */
     private String targetStationCode;
-    /** 终点区域编码。 */
-    private String targetAreaCode;
+    /** 终点区域编码，对应 target_zone_code。 */
+    private String targetZoneCode;
     /** AGV 移动动作能力键。 */
     private String moveActionKey;
     /** AGV 取料动作能力键。 */
@@ -53,10 +53,6 @@ public class TransportRouteConfigDO extends TenantBaseDO {
     private String doorOpenActionKey;
     /** 关门动作能力键。 */
     private String doorCloseActionKey;
-    /** 绑定流程编码。 */
-    private String flowDefinitionKey;
-    /** 绑定流程版本。 */
-    private Integer flowDefinitionVersion;
     /** 路线优先级。 */
     private Integer priority;
     /** 是否启用。 */
