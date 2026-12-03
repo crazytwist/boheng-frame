@@ -24,6 +24,10 @@ public interface ErrorCodeConstants {
     ErrorCode SLOT_GENERATE_NO_LAYOUT = new ErrorCode(1_003_001_003, "区域【{}】未配置货架布局尺寸，无法生成槽位");
     ErrorCode SLOT_DISABLED = new ErrorCode(1_003_001_004, "槽位【{}】已停用，不允许上架");
     ErrorCode SLOT_ALREADY_OCCUPIED = new ErrorCode(1_003_001_005, "槽位【{}】已被占用，不允许重复上架");
+    ErrorCode SLOT_DEDICATED_TO_OTHER = new ErrorCode(1_003_001_006, "槽位【{}】已预留给实例【{}】，不允许放其他实例");
+    ErrorCode SLOT_DEDICATED_CAPACITY_LIMIT = new ErrorCode(1_003_001_007, "槽位【{}】容量为 {} 位，只有容量为 1 的槽位才能设置专属实例");
+    ErrorCode SLOT_DEDICATED_OCCUPIED_BY_OTHER = new ErrorCode(1_003_001_008, "槽位【{}】当前被实例【{}】占用，请先移走再绑定专属实例");
+    ErrorCode SLOT_DEDICATED_INSTANCE_DUPLICATE = new ErrorCode(1_003_001_009, "实例【{}】已预留在槽位【{}】，同一实例不能绑定多个槽位");
 
     // ========== 容器类型 1-003-002-000 ==========
     ErrorCode CONTAINER_TYPE_NOT_EXISTS = new ErrorCode(1_003_002_000, "容器类型不存在");

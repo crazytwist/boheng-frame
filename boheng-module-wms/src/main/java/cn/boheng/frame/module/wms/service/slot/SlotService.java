@@ -91,4 +91,16 @@ public interface SlotService {
      * @param suitableMaterials 适用物料（JSON 数组字符串，可为空表示清空）
      */
     void updateSlotSuitableMaterials(List<Long> ids, String suitableMaterials);
+
+    /**
+     * 绑定/解绑槽位的「专属实例」（原取原放，仅更新该字段，不影响其他字段）
+     *
+     * <p>绑定后只有该实例能占用本槽位，其他实例上架直接被拒。
+     * 实例下架或报废时<b>不会</b>自动解绑——位子保持原状，等原实例回来。
+     * 传 {@code instanceId = null} 表示解绑，槽位恢复为通用位。</p>
+     *
+     * @param id         槽位编号
+     * @param instanceId 专属实例编号，可为空（解绑）
+     */
+    void bindDedicatedInstance(Long id, Long instanceId);
 }

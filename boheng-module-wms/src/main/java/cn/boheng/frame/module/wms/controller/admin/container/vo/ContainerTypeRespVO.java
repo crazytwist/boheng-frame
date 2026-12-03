@@ -48,6 +48,9 @@ public class ContainerTypeRespVO {
     @Schema(description = "位置命名规则：ROW_COL/SEQ/ROW_COL_LAYER/NONE", example = "ROW_COL")
     private String positionNaming;
 
+    @Schema(description = "设备侧板型名称（如 Tecan i-control labware 名；普通耗材留空）", example = "Tecan_96Well")
+    private String deviceLabwareName;
+
     @Schema(description = "承载的子单元类型编码（仅 CARRIER）", example = "WELL_STANDARD")
     private String childTypeCode;
 

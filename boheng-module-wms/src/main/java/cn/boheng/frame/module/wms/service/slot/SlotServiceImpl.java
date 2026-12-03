@@ -190,6 +190,49 @@ public class SlotServiceImpl implements SlotService {
                 .set(SlotDO::getSuitableMaterials, suitableMaterials));
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void bindDedicatedInstance(Long id, Long instanceId) {
+        SlotDO slot = slotMapper.selectByIdForUpdate(id);
+        if (slot == null) {
+            throw exception(SLOT_NOT_EXISTS);
+        }
+        // 解绑：只清两列。不碰 slot_status / occupied_qty，占用状态由实例侧驱动
+        if (instanceId == null) {
+            slotMapper.update(null, new LambdaUpdateWrapper<SlotDO>()
+                    .eq(SlotDO::getId, id)
+                    .set(SlotDO::getDedicatedInstanceId, null)
+                    .set(SlotDO::getDedicatedInstanceCode, null));
+            return;
+        }
+        // 容量必须为 1：一个位能放多个实例时，绑其中一个等于把其余位一起锁死，语义不成立
+        if (slot.getCapacity() != null && slot.getCapacity() > 1) {
+            throw exception(SLOT_DEDICATED_CAPACITY_LIMIT, slot.getSlotCode(), slot.getCapacity());
+        }
+        MaterialInstanceDO instance = materialInstanceMapper.selectById(instanceId);
+        if (instance == null) {
+            throw exception(MATERIAL_INSTANCE_NOT_EXISTS);
+        }
+        // 当前占用者必须是它自己。占着别人时先让管理员把别人移走——
+        // 下架是有流水的业务动作，不该藏在绑定接口里顺手做掉
+        List<MaterialInstanceDO> placed = materialInstanceMapper.selectList(
+                new LambdaQueryWrapperX<MaterialInstanceDO>()
+                        .eq(MaterialInstanceDO::getRootSlotId, id)
+                        .orderByAsc(MaterialInstanceDO::getId));
+        if (!placed.isEmpty() && !placed.get(0).getId().equals(instanceId)) {
+            throw exception(SLOT_DEDICATED_OCCUPIED_BY_OTHER, slot.getSlotCode(), placed.get(0).getInstanceCode());
+        }
+        // 一个实例只预留一个位：否则「原取原放」的「原」会有两个答案
+        SlotDO alreadyBound = slotMapper.selectByDedicatedInstanceId(instanceId);
+        if (alreadyBound != null && !alreadyBound.getId().equals(id)) {
+            throw exception(SLOT_DEDICATED_INSTANCE_DUPLICATE, instance.getInstanceCode(), alreadyBound.getSlotCode());
+        }
+        slotMapper.update(null, new LambdaUpdateWrapper<SlotDO>()
+                .eq(SlotDO::getId, id)
+                .set(SlotDO::getDedicatedInstanceId, instance.getId())
+                .set(SlotDO::getDedicatedInstanceCode, instance.getInstanceCode()));
+    }
+
     @VisibleForTesting
     void validateSlotExists(Long id) {
         if (slotMapper.selectById(id) == null) {

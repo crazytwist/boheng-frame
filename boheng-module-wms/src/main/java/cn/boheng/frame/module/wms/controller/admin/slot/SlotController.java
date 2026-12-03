@@ -3,6 +3,7 @@ package cn.boheng.frame.module.wms.controller.admin.slot;
 import cn.boheng.frame.framework.common.pojo.CommonResult;
 import cn.boheng.frame.framework.common.pojo.PageResult;
 import cn.boheng.frame.framework.common.util.object.BeanUtils;
+import cn.boheng.frame.module.wms.controller.admin.slot.vo.SlotDedicatedInstanceReqVO;
 import cn.boheng.frame.module.wms.controller.admin.slot.vo.SlotPageReqVO;
 import cn.boheng.frame.module.wms.controller.admin.slot.vo.SlotRespVO;
 import cn.boheng.frame.module.wms.controller.admin.slot.vo.SlotSaveReqVO;
@@ -112,6 +113,14 @@ public class SlotController {
     @PreAuthorize("@ss.hasPermission('wms:slot:update')")
     public CommonResult<Boolean> updateSlotSuitableMaterials(@Valid @RequestBody SlotSuitableMaterialReqVO reqVO) {
         slotService.updateSlotSuitableMaterials(reqVO.getIds(), reqVO.getSuitableMaterials());
+        return success(true);
+    }
+
+    @PutMapping("/update-dedicated-instance")
+    @Operation(summary = "绑定/解绑槽位专属实例（原取原放；instanceId 传空表示解绑）")
+    @PreAuthorize("@ss.hasPermission('wms:slot:update')")
+    public CommonResult<Boolean> bindDedicatedInstance(@Valid @RequestBody SlotDedicatedInstanceReqVO reqVO) {
+        slotService.bindDedicatedInstance(reqVO.getId(), reqVO.getInstanceId());
         return success(true);
     }
 }

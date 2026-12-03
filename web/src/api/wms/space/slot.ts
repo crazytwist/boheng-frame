@@ -21,6 +21,10 @@ export interface SlotVO {
   extData?: string
   /** 适用物料（JSON 数组字符串，可绑定试剂/容器） */
   suitableMaterials?: string
+  /** 专属实例编号（原取原放）。非空时只允许该实例占用本槽位 */
+  dedicatedInstanceId?: number
+  /** 专属实例编码（冗余，实例删除后仍可追溯） */
+  dedicatedInstanceCode?: string
   deviceCode?: string
   devicePositionNo?: string
   occupiedQty?: number
@@ -70,5 +74,10 @@ export const SlotApi = {
   // 更新槽位适用物料（可绑定试剂/容器，支持批量）
   updateSuitableMaterials: async (data: { ids: number[]; suitableMaterials?: string }) => {
     return await request.put({ url: '/wms/slot/update-suitable-materials', data })
+  },
+
+  // 绑定/解绑槽位专属实例（原取原放；instanceId 传空表示解绑）
+  updateDedicatedInstance: async (data: { id: number; instanceId?: number }) => {
+    return await request.put({ url: '/wms/slot/update-dedicated-instance', data })
   }
 }

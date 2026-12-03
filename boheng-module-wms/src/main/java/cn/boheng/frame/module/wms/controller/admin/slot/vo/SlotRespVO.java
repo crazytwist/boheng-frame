@@ -43,6 +43,12 @@ public class SlotRespVO {
     @Schema(description = "适用物料（JSON 数组，可绑定试剂/容器）", example = "[{\"kind\":\"CONTAINER\",\"materialId\":1,\"materialCode\":\"TUBE_1.5\",\"materialName\":\"1.5mL离心管\"}]")
     private String suitableMaterials;
 
+    @Schema(description = "专属实例编号（原取原放）。非空时只允许该实例占用本槽位", example = "2048")
+    private Long dedicatedInstanceId;
+
+    @Schema(description = "专属实例编码（冗余，实例删除后仍可追溯）", example = "INST-20261203-001")
+    private String dedicatedInstanceCode;
+
     @Schema(description = "所属设备编码", example = "TECAN_F200_01")
     private String deviceCode;
 

@@ -77,6 +77,22 @@ public class SlotDO extends TenantBaseDO {
     private String suitableMaterials;
 
     /**
+     * 专属实例编号（原取原放）
+     *
+     * 非空时只允许该实例占用本槽位，其他实例上架被拒。
+     * 与「适用物料」是两个维度：适用物料按规格提示能放什么，本字段按实例锁死归属。
+     * 实例下架或报废后不清空（原取原放），因此「已预留但空着」= 本字段非空且 occupiedQty = 0。
+     */
+    private Long dedicatedInstanceId;
+
+    /**
+     * 专属实例编码（冗余）
+     *
+     * 实例被物理删除后仍可追溯是预留给谁的。
+     */
+    private String dedicatedInstanceCode;
+
+    /**
      * 所属设备编码
      */
     private String deviceCode;

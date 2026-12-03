@@ -138,8 +138,9 @@ public class MaterialApiImpl implements MaterialApi {
             String slotType = StrUtil.blankToDefault(item.getSlotType(), item.getCode());
             result.setCode(slotType);
             String slotStatus = StrUtil.blankToDefault(item.getSlotStatus(), SlotStatusEnum.FREE.name());
+            // 数可用位时排除专属位：已预留但空着的位 slotStatus 仍是 FREE，算进可用数会骗过预检
             List<SlotDO> slots = slotMapper.selectListForMaterialQuery(
-                    item.getZoneCode(), item.getDeviceCode(), slotType, slotStatus, 0, required);
+                    item.getZoneCode(), item.getDeviceCode(), slotType, slotStatus, 0, required, true);
             int available = slots == null ? 0 : slots.size();
             result.setAvailable(available);
             if (available < required) {

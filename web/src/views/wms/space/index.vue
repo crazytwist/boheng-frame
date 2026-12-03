@@ -130,7 +130,7 @@
               </div>
               <div class="slot-stat">
                 已建槽位 {{ slotCells.filter((c) => c.slot).length }} / {{ layoutCells.length }}，
-                空闲 {{ freeCount }}，占用 {{ occupiedCount }}
+                空闲 {{ freeCount }}，占用 {{ occupiedCount }}{{ dedicatedCount > 0 ? `，预留 ${dedicatedCount}` : '' }}
               </div>
             </el-tab-pane>
 
@@ -210,7 +210,7 @@
                   <el-checkbox :model-value="selectedSlotIds.includes(slot.id!)" />
                 </div>
                 <span class="slot-row-code">{{ slot.slotCode }}</span>
-                <el-tag size="small" :type="slotStatusTagType(slot.slotStatus)">{{ slotStatusText(slot) }}</el-tag>
+                <el-tag size="small" :type="slotStatusTagType(slot)">{{ slotStatusText(slot) }}</el-tag>
               </div>
             </div>
           </template>
@@ -232,7 +232,7 @@
         <el-descriptions-item label="槽位编码">{{ currentSlot.slotCode }}</el-descriptions-item>
         <el-descriptions-item label="槽位类型">{{ currentSlot.slotType }}</el-descriptions-item>
         <el-descriptions-item label="使用状态">
-          <el-tag :type="slotStatusTagType(currentSlot.slotStatus)">{{ slotStatusText(currentSlot) }}</el-tag>
+          <el-tag :type="slotStatusTagType(currentSlot)">{{ slotStatusText(currentSlot) }}</el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="容量">{{ currentSlot.capacity }} 标准位</el-descriptions-item>
         <el-descriptions-item label="已占用量">{{ currentSlot.occupiedQty ?? 0 }}</el-descriptions-item>
@@ -249,6 +249,45 @@
           <el-button v-hasPermi="['wms:slot:update']" link type="primary" size="small" @click="openMaterialEdit()">
             编辑
           </el-button>
+        </el-descriptions-item>
+        <el-descriptions-item label="专属实例">
+          <div class="material-tags">
+            <template v-if="currentSlot.dedicatedInstanceId">
+              <el-tag size="small" type="warning">
+                {{ currentSlot.dedicatedInstanceCode || currentSlot.dedicatedInstanceId }}
+              </el-tag>
+              <el-tag v-if="dedicatedInstanceTerminal" size="small" type="info">
+                {{ instanceStatusLabel(dedicatedInstance?.instanceStatus) }}
+              </el-tag>
+              <span v-else-if="!dedicatedInstance" class="material-empty">实例已不存在</span>
+              <span v-else-if="!slotOccupant" class="material-empty">当前不在该位</span>
+            </template>
+            <span v-else class="material-empty">未设置（通用位）</span>
+          </div>
+          <el-button
+            v-hasPermi="['wms:slot:update']"
+            link
+            type="primary"
+            size="small"
+            @click="openDedicatedEdit()"
+          >
+            {{ currentSlot.dedicatedInstanceId ? '更换' : '绑定' }}
+          </el-button>
+          <el-button
+            v-if="currentSlot.dedicatedInstanceId"
+            v-hasPermi="['wms:slot:update']"
+            link
+            type="danger"
+            size="small"
+            @click="unbindDedicated()"
+          >
+            解绑
+          </el-button>
+        </el-descriptions-item>
+        <el-descriptions-item v-if="currentSlot.dedicatedInstanceId" label="专属说明">
+          <span class="material-empty">
+            只允许该实例占用此位；实例下架或报废后位子保持原状，不自动释放
+          </span>
         </el-descriptions-item>
         <el-descriptions-item label="备注">{{ currentSlot.description || '—' }}</el-descriptions-item>
       </el-descriptions>
@@ -470,6 +509,41 @@
     </template>
   </el-dialog>
 
+  <!-- 绑定专属实例对话框（原取原放） -->
+  <el-dialog v-model="dedicatedEditVisible" title="绑定专属实例（原取原放）" width="560px">
+    <el-form label-width="100px">
+      <el-form-item label="槽位">
+        <el-input :model-value="currentSlot?.slotCode" disabled />
+      </el-form-item>
+      <el-form-item label="专属实例">
+        <el-select
+          v-model="dedicatedEditForm.instanceId"
+          filterable
+          remote
+          clearable
+          :remote-method="searchDedicatedInstances"
+          :loading="dedicatedSearching"
+          placeholder="输入实例编码搜索（留空=不绑定）"
+          class="w-full"
+        >
+          <el-option
+            v-for="i in dedicatedInstanceOptions"
+            :key="i.id!"
+            :label="`${i.instanceCode}（${i.instanceName || i.containerTypeCode || i.contentDefCode || '—'}）`"
+            :value="i.id!"
+          />
+        </el-select>
+      </el-form-item>
+    </el-form>
+    <div class="batch-hint">
+      绑定后只有该实例能占用此位，其他实例上架会被拒绝。实例下架或报废后位子保持原状，不会自动释放——要放开请点「解绑」。一个实例只能预留一个位。
+    </div>
+    <template #footer>
+      <el-button @click="dedicatedEditVisible = false">取消</el-button>
+      <el-button type="primary" :loading="opLoading" @click="submitDedicatedEdit">保存</el-button>
+    </template>
+  </el-dialog>
+
   <!-- 批量铺货上架对话框 -->
   <el-dialog v-model="batchPutInVisible" title="批量铺货上架" width="560px">
     <el-form label-width="100px">
@@ -669,12 +743,20 @@ const slotCells = computed(() => {
 })
 
 /** 统计：空闲 / 占用 */
-const freeCount = computed(() => slots.value.filter((s) => s.status !== 1 && s.slotStatus === 'FREE').length)
+/** 真正的通用空位：专属位即使空着也不算，它归某个实例 */
+const freeCount = computed(
+  () =>
+    slots.value.filter((s) => s.status !== 1 && s.slotStatus === 'FREE' && !s.dedicatedInstanceId).length
+)
 const occupiedCount = computed(() => slots.value.filter((s) => s.slotStatus === 'OCCUPIED').length)
+/** 已绑定专属实例的槽位数（含空着等原主回来的） */
+const dedicatedCount = computed(() => slots.value.filter((s) => s.dedicatedInstanceId).length)
 
 /** 槽位状态类名 */
 const slotStatusClass = (slot: SlotVO) => {
   if (slot.status === 1) return 'is-disabled'
+  // 专属位空着时 slotStatus 仍是 FREE，但对人来说它不可随便放，单独一个样式
+  if (slot.slotStatus === 'FREE' && slot.dedicatedInstanceId) return 'is-dedicated'
   const map: Record<string, string> = {
     FREE: 'is-free',
     OCCUPIED: 'is-occupied',
@@ -687,6 +769,7 @@ const slotStatusClass = (slot: SlotVO) => {
 /** 槽位状态文案 */
 const slotStatusText = (slot: SlotVO) => {
   if (slot.status === 1) return '停用'
+  if (slot.slotStatus === 'FREE' && slot.dedicatedInstanceId) return '预留'
   const map: Record<string, string> = {
     FREE: '空闲',
     OCCUPIED: '占用',
@@ -697,14 +780,17 @@ const slotStatusText = (slot: SlotVO) => {
 }
 
 /** 槽位状态 tag 类型 */
-const slotStatusTagType = (status?: string) => {
+const slotStatusTagType = (slot?: SlotVO) => {
+  if (!slot) return 'info'
+  // 专属位空着时文案是「预留」，颜色也要跟着走，不能用 FREE 的灰
+  if (slot.slotStatus === 'FREE' && slot.dedicatedInstanceId) return 'warning'
   const map: Record<string, 'success' | 'primary' | 'warning' | 'danger' | 'info'> = {
     FREE: 'info',
     OCCUPIED: 'success',
     LOCKED: 'warning',
     CHECKING: 'danger'
   }
-  return map[status || 'FREE'] || 'info'
+  return map[slot.slotStatus || 'FREE'] || 'info'
 }
 
 /** 加载槽位列表 */
@@ -807,7 +893,8 @@ const loadSlotDetail = async (slot: SlotVO) => {
       pageSize: 100,
       rootSlotId: slot.id
     }),
-    MaterialMovementApi.getListBySlot(slot.id, 10)
+    MaterialMovementApi.getListBySlot(slot.id, 10),
+    loadDedicatedInstance(slot)
   ])
   slotInstances.value = page?.list || []
   slotMovements.value = movements || []
@@ -934,6 +1021,90 @@ const submitTransfer = async () => {
     })
     message.success('转移成功')
     transferVisible.value = false
+    await refreshAfterOperation()
+  } finally {
+    opLoading.value = false
+  }
+}
+
+// ========== 专属实例（原取原放） ==========
+const dedicatedEditVisible = ref(false)
+const dedicatedSearching = ref(false)
+const dedicatedInstanceOptions = ref<MaterialInstanceVO[]>([])
+/** 当前槽位绑定的专属实例详情。槽位只存 id + 编码，状态要回查 */
+const dedicatedInstance = ref<MaterialInstanceVO>()
+const dedicatedEditForm = reactive<{ instanceId?: number }>({ instanceId: undefined })
+
+/** 终端态：用完、过期、报废。此时位子空着，但仍归它，别的实例进不来 */
+const dedicatedInstanceTerminal = computed(() => {
+  const s = dedicatedInstance.value?.instanceStatus
+  return s === 'USED' || s === 'EXPIRED' || s === 'DISCARDED'
+})
+
+/** 按槽位上的 dedicatedInstanceId 回查实例，拿状态和名称 */
+const loadDedicatedInstance = async (slot: SlotVO) => {
+  dedicatedInstance.value = undefined
+  if (!slot.dedicatedInstanceId) return
+  try {
+    dedicatedInstance.value = await MaterialInstanceApi.getMaterialInstance(slot.dedicatedInstanceId)
+  } catch {
+    // 实例已被物理删除：保留编码展示，不阻断抽屉打开
+    dedicatedInstance.value = undefined
+  }
+}
+
+/** 远程搜索实例（按编码模糊查） */
+const searchDedicatedInstances = async (keyword?: string) => {
+  if (!keyword) {
+    dedicatedInstanceOptions.value = []
+    return
+  }
+  dedicatedSearching.value = true
+  try {
+    const page = await MaterialInstanceApi.getMaterialInstancePage({
+      pageNo: 1,
+      pageSize: 20,
+      instanceCode: keyword
+    })
+    dedicatedInstanceOptions.value = page?.list || []
+  } finally {
+    dedicatedSearching.value = false
+  }
+}
+
+const openDedicatedEdit = () => {
+  if (!currentSlot.value?.id) return
+  dedicatedEditForm.instanceId = currentSlot.value.dedicatedInstanceId
+  // 已绑定时把当前实例放进候选，否则下拉框回显不出自己的编码
+  dedicatedInstanceOptions.value = dedicatedInstance.value ? [dedicatedInstance.value] : []
+  dedicatedEditVisible.value = true
+}
+
+const submitDedicatedEdit = async () => {
+  if (!currentSlot.value?.id) return
+  opLoading.value = true
+  try {
+    await SlotApi.updateDedicatedInstance({
+      id: currentSlot.value.id,
+      instanceId: dedicatedEditForm.instanceId
+    })
+    message.success(dedicatedEditForm.instanceId ? '已绑定专属实例' : '已解除专属绑定')
+    dedicatedEditVisible.value = false
+    await refreshAfterOperation()
+  } finally {
+    opLoading.value = false
+  }
+}
+
+const unbindDedicated = async () => {
+  if (!currentSlot.value?.id) return
+  await message.confirm(
+    `解绑后「${currentSlot.value.slotCode}」恢复为通用位，任何实例都能上架。确认解绑？`
+  )
+  opLoading.value = true
+  try {
+    await SlotApi.updateDedicatedInstance({ id: currentSlot.value.id })
+    message.success('已解除专属绑定')
     await refreshAfterOperation()
   } finally {
     opLoading.value = false
@@ -1142,13 +1313,13 @@ const submitBatchPutIn = async () => {
     message.warning('请选择装载容器')
     return
   }
-  // 只对空闲槽位上架，非空闲自动跳过
+  // 只对「空闲且未被预留」的槽位上架：专属位归某个具体实例，批量铺货生成的是新实例，进去必被拒
   const freeSlotIds = selectedSlotIds.value.filter((id) => {
     const s = slots.value.find((x) => x.id === id)
-    return s && s.status !== 1 && s.slotStatus === 'FREE'
+    return s && s.status !== 1 && s.slotStatus === 'FREE' && !s.dedicatedInstanceId
   })
   if (!freeSlotIds.length) {
-    message.warning('选中的槽位中没有空闲槽位，无法上架')
+    message.warning('选中的槽位中没有可上架的空闲位（已预留的专属位不参与批量铺货）')
     return
   }
   opLoading.value = true
@@ -1477,11 +1648,17 @@ onMounted(() => {
   font-size: 13px;
 }
 
-/* 状态配色：空闲白、占用绿、锁定琥珀、盘点红、停用灰 */
+/* 状态配色：空闲白、占用绿、锁定琥珀、盘点红、停用灰、预留紫 */
 .is-free {
   background: #fff;
   border-color: var(--el-border-color);
   color: var(--el-text-color-regular);
+}
+/* 专属位空着：位子是空的，但归某个实例，不能当通用空位用 */
+.is-dedicated {
+  background: #eeedfe;
+  border-color: #534ab7;
+  color: #3c3489;
 }
 .is-occupied {
   background: #e1f5ee;

@@ -1774,6 +1774,13 @@ public class MaterialInstanceServiceImpl implements MaterialInstanceService {
         if (occupied != null && occupied > 0) {
             throw exception(SLOT_ALREADY_OCCUPIED, slot.getSlotCode());
         }
+        // 专属位（原取原放）：只准预留的那个实例进来。
+        // 放在占用校验之后——槽位被别人占着时报「已被占用」比报「不是预留实例」更贴近事实
+        if (slot.getDedicatedInstanceId() != null && !slot.getDedicatedInstanceId().equals(excludeInstanceId)) {
+            throw exception(SLOT_DEDICATED_TO_OTHER, slot.getSlotCode(),
+                    StrUtil.blankToDefault(slot.getDedicatedInstanceCode(),
+                            String.valueOf(slot.getDedicatedInstanceId())));
+        }
         return slot;
     }
 

@@ -80,6 +80,14 @@ public class ContainerTypeDO extends TenantBaseDO {
     private String positionNaming;
 
     /**
+     * 设备侧板型名称（如 Tecan i-control 的 labware 名）。
+     *
+     * <p>上机时按它把平台容器映射到仪器板型；普通耗材留空。
+     * 目前只落到台账与接口展示，上机前的板型校验（device 域 G1）尚未实现。</p>
+     */
+    private String deviceLabwareName;
+
+    /**
      * 承载的子单元类型编码（仅 CARRIER）
      */
     private String childTypeCode;

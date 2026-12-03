@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Lab-WMS 物料域最终脚本（当前代码对齐版）
--- 版本: v1.5-final    底座: boheng-frame    目标库: MySQL 8.0+ / boheng-frame
+-- 版本: v1.7-final    底座: boheng-frame    目标库: MySQL 8.0+ / boheng-frame
 --
 -- 本文件是物料域唯一应执行的结构脚本，取代：
 --   wms.sql                      v1.4 十八表历史脚本，不要再执行
@@ -8,6 +8,10 @@
 --   wms-movement.sql             物料流水，已并入
 --   wms-instance-slot-unique.sql 槽位唯一索引，已写进 wms_material_instance
 --   wms-menu.sql / wms-menu-movement.sql  菜单，已并入且改为可重复执行
+--   wms-container-type-max-count.sql     已并入（container_type.max_count）
+--   wms-slot-suitable-material.sql       已并入（slot.suitable_materials）
+--   wms-slot-dedicated-instance.sql      已并入（slot.dedicated_instance_id/code）
+--   wms-reservation-migrate.sql          已并入（instance 预留三列）
 --
 -- 不包含：
 --   wms-dict.sql                 已过期，字典指向已删除的物料主数据表
@@ -17,17 +21,23 @@
 -- 七张表：
 --   空间  wms_zone_info / wms_slot_info
 --   规格  wms_container_type / wms_content_def
---   实物  wms_material_instance（含 uk_root_slot + sample_id）
+--   实物  wms_material_instance（含 uk_root_slot + sample_id + 预留三列）
 --   样本  wms_sample_info（样本业务对象：谱系/状态/实验参数/流程关联）
 --   流水  wms_material_movement
 --
--- 与 Java DO 对齐的要点：
+-- 与 Java DO 对齐的要点（改本文件后必须同步 MaterialInstanceDO / SlotDO / ContainerTypeDO）：
 --   zone / slot / instance 用 ext_data，不再单列 address、rack_rows、row_no、concentration
+--   例外一：slot.suitable_materials 是独立列（SlotService.updateSlotSuitableMaterials 直接 set），
+--           不要并进 ext_data
+--   例外二：container_type.max_count 是独立列（批量上架时实例当前数量取该值）
+--   例外三：instance 预留三列 reservation_id / reserved_by_execution_id / reserved_until
+--           是 MaterialApi.reserve 的 CAS 依据（eq(status=AVAILABLE) + isNull(reservation_id)），
+--           缺列会让整条预留链路报 Unknown column
 --   container_type / content_def 有 image_url
 --   槽位占用真相源是 instance.root_slot_id，同一未删除槽位只能有一个实例
 --
 -- 前置：已导入 ruoyi-vue-pro.sql，且 system_menu 中存在 WMS 目录 id=1348。
--- 警告：第 1 段会 DROP 上述 6 张表后重建，表内数据会清空。
+-- 警告：第 1 段会 DROP 上述 7 张表后重建，表内数据会清空。
 -- 用法：
 --   docker exec -i mysql-local mysql -uroot -proot --default-character-set=utf8mb4 boheng-frame \
 --     < sql/mysql/wms-final.sql
@@ -37,7 +47,7 @@ SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
 -- -----------------------------------------------------------------------------
--- 1. 重建六张当前表
+-- 1. 重建七张当前表
 -- -----------------------------------------------------------------------------
 DROP TABLE IF EXISTS `wms_material_movement`;
 DROP TABLE IF EXISTS `wms_sample_info`;
@@ -89,6 +99,9 @@ CREATE TABLE `wms_slot_info` (
   `capacity` int NOT NULL DEFAULT 1 COMMENT '容量(标准位)',
   `unique_batch` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否一位一批(样本位/器位)',
   `ext_data` json NULL DEFAULT NULL COMMENT '扩展数据(JSON): {"row_no":3,"col_no":2,"layer_no":1} 等坐标描述',
+  `suitable_materials` varchar(2048) NULL DEFAULT NULL COMMENT '适用物料(JSON 数组，可绑定试剂/容器；空=不限制)',
+  `dedicated_instance_id` bigint NULL DEFAULT NULL COMMENT '专属实例编号(原取原放)：非空时只允许该实例占用本槽位，其他实例上架被拒；实例报废不解绑',
+  `dedicated_instance_code` varchar(64) NULL DEFAULT NULL COMMENT '专属实例编码(冗余，实例删除后仍可追溯)',
   `device_code` varchar(64) NULL DEFAULT NULL COMMENT '所属设备编码(本槽位是设备上的物理位置时填写，纯货架留空)',
   `device_position_no` varchar(64) NULL DEFAULT NULL COMMENT '设备侧位置标识(厂商命名，如 Tecan Stack-3；协议下发用，与 slot_code 解耦)',
   `occupied_qty` int NOT NULL DEFAULT 0 COMMENT '已占标准位数(容量校验快路径；=0 即 FREE，与 slot_status 由同一业务方法维护)',
@@ -105,7 +118,8 @@ CREATE TABLE `wms_slot_info` (
   INDEX `idx_slot_code`(`slot_code` ASC) USING BTREE,
   INDEX `idx_zone_code`(`zone_code` ASC) USING BTREE,
   INDEX `idx_device`(`device_code` ASC, `device_position_no` ASC) USING BTREE,
-  INDEX `idx_slot_status`(`slot_status` ASC) USING BTREE
+  INDEX `idx_slot_status`(`slot_status` ASC) USING BTREE,
+  INDEX `idx_dedicated_instance`(`dedicated_instance_id` ASC) USING BTREE
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '槽位(叶子: 档案 + 可用状态 + 使用状态/占用)';
 -- 说明:
 --   1. 温区不落槽位，按 zone_code 向上取第一个配置了 temp_min/temp_max 的区域。
@@ -117,6 +131,10 @@ CREATE TABLE `wms_slot_info` (
 --   4. 判断「可用槽位」= status = 0 AND slot_status = 'FREE'; 若还要排除临时不可用，
 --      再叠加 slot_status NOT IN ('LOCKED','CHECKING')。
 --   5. 预留锁的元信息不落本表: 锁属调度域，slot 只用 slot_status 的 LOCKED/CHECKING 表达「暂不可用」。
+--   6. dedicated_instance_id 是「预留归属」不是「当前占用」: 实例下架或报废后该列仍保留（原取原放），
+--      因此「已预留但空着」= dedicated_instance_id IS NOT NULL AND occupied_qty = 0。
+--      这种槽位 slot_status 还是 FREE，但查可用槽位的语句必须显式排除
+--      （SlotMapper.selectAvailableTransferSlots），否则 AGV 会把货送到别人的专属位上。
 
 -- -----------------------------------------------------------------------------
 -- 3. wms_container_type  容器类型（规格模板：几何 / 容量 / 层级角色 / 设备映射）
@@ -133,11 +151,13 @@ CREATE TABLE `wms_container_type` (
   `well_rows` int NULL DEFAULT NULL COMMENT '行数(仅 CARRIER)，如 96孔板=8 / 24孔架=4',
   `well_cols` int NULL DEFAULT NULL COMMENT '列数(仅 CARRIER)，如 96孔板=12 / 24孔架=6',
   `position_naming` varchar(16) NOT NULL DEFAULT 'NONE' COMMENT '位置命名规则(位置码的生成与校验): ROW_COL 如 A1/B12 | SEQ 如 1..96 | ROW_COL_LAYER 如 A1-L1 | NONE 无位置概念',
+  `device_labware_name` varchar(128) NULL DEFAULT NULL COMMENT '设备侧板型名称(如 Tecan i-control labware 名)；上机时按它把平台容器映射到仪器板型，普通耗材留空',
   `child_type_code` varchar(64) NULL DEFAULT NULL COMMENT '承载的子单元类型编码(仅 CARRIER): 孔板->WELL_STANDARD / 24孔架->TUBE_EP_15ML；嵌套合法性在类型层校验',
   `spec_json` json NULL DEFAULT NULL COMMENT '其他规格参数 JSON，如 {"color":"transparent","sterile":true}',
   `nestable` bit(1) NOT NULL DEFAULT b'1' COMMENT '是否允许被装入其他容器(作为子实例)；与 hierarchy_role 正交，用于显式禁止某些大件入架',
   `usage_type` varchar(16) NOT NULL DEFAULT 'REUSABLE' COMMENT '使用类型: REUSABLE 周转复用/DISPOSABLE 一次性耗材',
   `life_cycles` int NULL DEFAULT NULL COMMENT '复用次数上限(NULL=不限，仅 REUSABLE 有效)',
+  `max_count` int NULL DEFAULT NULL COMMENT '最大数量(如枪头盒 96；批量上架时实例当前数量默认取该值)',
   `status` tinyint NOT NULL DEFAULT 0 COMMENT '状态: 0 开启 / 1 停用（CommonStatusEnum）',
   `description` varchar(512) NULL DEFAULT NULL COMMENT '备注',
   `creator` varchar(64) NULL DEFAULT '' COMMENT '创建者',
@@ -211,6 +231,9 @@ CREATE TABLE `wms_material_instance` (
   `current_count` int NULL DEFAULT NULL COMMENT '当前数量(个)，固体/耗材类填写',
   `ext_data` json NULL DEFAULT NULL COMMENT '扩展数据(JSON): {"concentration":"0.5mol/L"} 等实例级覆盖描述',
   `instance_status` varchar(32) NOT NULL DEFAULT 'AVAILABLE' COMMENT '实例状态: AVAILABLE 可用/RESERVED 已预留/IN_USE 使用中/USED 已用完/EXPIRED 已过期/DISCARDED 已废弃',
+  `reservation_id` varchar(64) NULL DEFAULT NULL COMMENT '预留号(同批共用，非预留为 NULL；由 MaterialApi.reserve 写入)',
+  `reserved_by_execution_id` varchar(64) NULL DEFAULT NULL COMMENT '预留所有者(Flow 执行编号)，与 reservation_id 同源',
+  `reserved_until` datetime NULL DEFAULT NULL COMMENT '预留到期时间，由 MaterialReservationSweeper 超时释放',
   `description` varchar(512) NULL DEFAULT NULL COMMENT '备注',
   `creator` varchar(64) NULL DEFAULT '' COMMENT '创建者',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',

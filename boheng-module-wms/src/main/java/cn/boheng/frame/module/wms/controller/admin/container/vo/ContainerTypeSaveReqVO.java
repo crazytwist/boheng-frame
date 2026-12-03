@@ -63,6 +63,10 @@ public class ContainerTypeSaveReqVO {
     @Size(max = 16, message = "位置命名规则：ROW_COL/SEQ/ROW_COL_LAYER/NONE长度不能超过 16 个字符")
     private String positionNaming;
 
+    @Schema(description = "设备侧板型名称（如 Tecan i-control labware 名；普通耗材留空）", example = "Tecan_96Well")
+    @Size(max = 128, message = "设备侧板型名称长度不能超过 128 个字符")
+    private String deviceLabwareName;
+
     @Schema(description = "承载的子单元类型编码（仅 CARRIER）", example = "WELL_STANDARD")
     @Size(max = 64, message = "承载的子单元类型编码（仅 CARRIER）长度不能超过 64 个字符")
     private String childTypeCode;
