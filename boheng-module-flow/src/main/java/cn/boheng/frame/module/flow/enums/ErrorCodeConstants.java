@@ -31,6 +31,9 @@ public interface ErrorCodeConstants {
     /** 停用只作用于已发布版本 */
     ErrorCode FLOW_DEFINITION_RETIRE_STATUS = new ErrorCode(1_005_000_007, "只有已发布的版本可以停用");
 
+    /** 还有进行中的运行时不能把已发布版本退回草稿，否则下一轮会读到被改过的图 */
+    ErrorCode FLOW_DEFINITION_ROLLBACK_RUNNING = new ErrorCode(1_005_000_008, "流程【{}】第 {} 版还有 {} 条进行中的运行，不能退回草稿");
+
     /** 步骤主键不存在 */
     ErrorCode FLOW_STEP_NOT_EXISTS = new ErrorCode(1_005_001_000, "步骤不存在");
 

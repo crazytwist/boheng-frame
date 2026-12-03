@@ -22,13 +22,20 @@ public class DeviceSelectReqDTO implements Serializable {
     private String deviceTypeCode;
 
     /**
-     * 需要的动作编码（可空；填了则只返回声明了该动作的设备）
+     * 需要的动作编码（可空）。
+     *
+     * <p>填了则只返回<b>同时具备这些动作</b>的设备。动作是挂在设备类型上的
+     * （{@code device_action.device_type_code}），因此实际按类型能力集过滤：
+     * 任一动作未配置或已停用，整个类型都会被排除。</p>
      */
     private List<String> actionCodes;
 
     /**
-     * 历史兼容字段；设备域不再按占用状态筛选，传入值不会改变结果。
+     * @deprecated 设备域不判忙闲。占用与排队属资源调度职责（见架构原则），
+     *             该字段保留仅为兼容旧调用方，传入不会改变任何结果。
+     *             需要判忙闲请查 {@code device_command} 中未结束的命令数，或由调度域自行记账。
      */
+    @Deprecated
     private Boolean requireIdle;
 
     /**

@@ -149,8 +149,8 @@ public class FlowRelationServiceImpl implements FlowRelationService {
                 .x(reqVO.getX())
                 .y(reqVO.getY())
                 .build();
-        // 路由节点的运行时调度读取节点表 branches，不能只依赖 typeConfig 内的分支配置。
-        if (FlowConstants.STEP_ROUTE.equals(row.getStepType())) {
+        // 带出口的类型（route / validate）运行时只读节点表 branches，不能只依赖 typeConfig 内的分支配置。
+        if (StepTypeRegistry.isBranchType(row.getStepType())) {
             row.setBranches(routeBranchesOf(row.getTypeConfig()));
         }
         flowNodeMapper.insert(row);
@@ -196,15 +196,15 @@ public class FlowRelationServiceImpl implements FlowRelationService {
         if (reqVO.getJoinFailurePolicy() != null) {
             row.setJoinFailurePolicy(StrUtil.trimToNull(reqVO.getJoinFailurePolicy()));
         }
-        // 出口映射：只有 route 节点有意义
+        // 出口映射：只有带出口的类型（route / validate）有意义
         if (reqVO.getBranches() != null) {
-            boolean route = FlowConstants.STEP_ROUTE.equals(StrUtil.isNotBlank(row.getStepType())
+            boolean branchType = StepTypeRegistry.isBranchType(StrUtil.isNotBlank(row.getStepType())
                     ? row.getStepType() : effectiveStepTypeOf(row));
-            row.setBranches(route && !reqVO.getBranches().isEmpty()
+            row.setBranches(branchType && !reqVO.getBranches().isEmpty()
                     ? JSONUtil.toJsonStr(reqVO.getBranches()) : null);
         }
-        // typeConfig 是路由配置的主来源；保存配置时同步到运行时使用的节点分支字段。
-        if (FlowConstants.STEP_ROUTE.equals(StrUtil.isNotBlank(row.getStepType())
+        // typeConfig 是出口配置的主来源；保存配置时同步到运行时使用的节点分支字段。
+        if (StepTypeRegistry.isBranchType(StrUtil.isNotBlank(row.getStepType())
                 ? row.getStepType() : effectiveStepTypeOf(row)) && reqVO.getTypeConfig() != null) {
             row.setBranches(routeBranchesOf(row.getTypeConfig()));
         }

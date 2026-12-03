@@ -40,6 +40,8 @@ public interface ErrorCodeConstants {
     ErrorCode DEVICE_ACTION_PARAM_INVALID = new ErrorCode(1_004_002_005, "设备动作参数不合法：{}");
     /** 高级报文映射渲染后仍存在未解析占位符 */
     ErrorCode DEVICE_ACTION_TEMPLATE_INVALID = new ErrorCode(1_004_002_006, "设备动作报文映射不合法：{}");
+    /** 真机轮询还没实现。保存或下发时拒绝，避免把受理应答当成最终结果 */
+    ErrorCode DEVICE_ACTION_POLL_UNSUPPORTED = new ErrorCode(1_004_002_007, "设备动作【{}】不能使用平台轮询：真机轮询尚未实现");
 
     // ========== 设备属性（配置）1-004-003-000 ==========
     ErrorCode DEVICE_PROPERTY_NOT_EXISTS = new ErrorCode(1_004_003_000, "设备属性不存在");

@@ -29,4 +29,15 @@ public class DeviceCommandConfig {
      */
     private String codecCode;
 
+    /**
+     * 回报兜底超时（秒）。设备受理之后，最多再等它多久回报结果。
+     *
+     * <p>和节点执行超时分工不同：执行超时管「这一次下发请求」，秒级；
+     * 本字段管「设备把活干完」，分钟到小时级。流式跑一管 5 分钟、液相走梯度 2 小时、
+     * 培养箱孵育过夜，都是正常值，用执行超时去等它们必然误杀。</p>
+     *
+     * <p>不填取 {@code FlowConstants.DEFAULT_AWAIT_TIMEOUT_MS}。</p>
+     */
+    private Long awaitTimeoutSec;
+
 }

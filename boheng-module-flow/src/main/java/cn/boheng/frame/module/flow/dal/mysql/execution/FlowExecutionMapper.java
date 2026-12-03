@@ -38,4 +38,13 @@ public interface FlowExecutionMapper extends BaseMapperX<FlowExecutionDO> {
                 .orderByAsc(FlowExecutionDO::getParentGroupIndex));
     }
 
+    /**
+     * 这个版本上还在跑的执行数。退回草稿前用来拦住正在读这张图的运行。
+     */
+    default long countRunningByDefinition(Long definitionId) {
+        return selectCount(new LambdaQueryWrapperX<FlowExecutionDO>()
+                .eq(FlowExecutionDO::getDefinitionId, definitionId)
+                .eq(FlowExecutionDO::getStatus, "RUNNING"));
+    }
+
 }

@@ -104,6 +104,12 @@ public class FlowStepExecutionDO extends TenantBaseDO {
     private String outputData;
 
     /**
+     * 本轮已收到的事件数。只增，重复事件不计。
+     * 写入方：StepEventInbox；读取方：页面展示「收到 3/5」、超时结算时写 signal.missing
+     */
+    private Integer receivedCount;
+
+    /**
      * 失败码
      */
     private String errorCode;

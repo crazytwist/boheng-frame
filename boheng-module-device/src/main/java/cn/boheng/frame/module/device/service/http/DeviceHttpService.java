@@ -8,6 +8,7 @@ import cn.boheng.frame.module.device.dal.dataobject.device.DeviceInfoDO;
 import cn.boheng.frame.module.device.dal.mysql.action.DeviceActionMapper;
 import cn.boheng.frame.module.device.service.callback.DeviceCallbackService;
 import cn.boheng.frame.module.device.service.callback.DeviceCallbackTicket;
+import cn.boheng.frame.module.device.service.action.DeviceActionServiceImpl;
 import cn.boheng.frame.module.device.service.action.DeviceParamResolver;
 import cn.boheng.frame.module.device.service.command.DeviceCommandService;
 import cn.boheng.frame.module.device.service.device.DeviceInfoService;
@@ -119,8 +120,10 @@ public class DeviceHttpService {
                             ? DeviceStatusEnum.MAINTENANCE.getName()
                             : DeviceStatusEnum.FAULT.getName());
         }
-        if (!simulate) {
-            String connection = device.getConnectionType();
+            if (!simulate) {
+                // 真机 POLL 未实现。这里拒绝，避免受理应答被当成最终结果
+                DeviceActionServiceImpl.rejectUnimplementedPoll(action.getResultMode(), action.getActionCode());
+                String connection = device.getConnectionType();
             if (!ConnectionTypeEnum.HTTP.getType().equals(connection)
                     && !ConnectionTypeEnum.NODE_RED.getType().equals(connection)) {
                 throw exception(DEVICE_HTTP_FAILED, device.getDeviceCode(), "接入方式不是 HTTP");

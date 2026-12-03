@@ -38,8 +38,6 @@ public class DeviceHttpGateway {
     private static final int TIMEOUT_MS = 20_000;
     /** 台账没填有效秒数时，令牌默认缓存 1800 秒 */
     private static final int DEFAULT_TTL_SEC = 1800;
-    /** 写进命令记录的响应正文上限 */
-    private static final int BODY_LIMIT = 4000;
     /** 渲染后仍未替换的模板占位符。 */
     private static final Pattern UNRESOLVED_PLACEHOLDER = Pattern.compile("\\$\\{[^}]+}");
     /**
@@ -184,11 +182,10 @@ public class DeviceHttpGateway {
                 request.body(body).contentType(mediaType(format));
             }
             try (HttpResponse response = request.execute()) {
-                String text = response.body();
-                if (text != null && text.length() > BODY_LIMIT) {
-                    text = text.substring(0, BODY_LIMIT);
-                }
-                return new HttpResult(response.getStatus(), text, response.header("Content-Type"));
+                // 响应正文保持全文：结果判定、L0 原始数据落库、codec 解析都依赖完整报文。
+                // 截断只允许发生在日志/展示层（见 abbreviate），不能在这里做——
+                // 酶标仪 96 孔读数、流式原始数据都远超 4KB，截断即等于静默丢测量数据。
+                return new HttpResult(response.getStatus(), response.body(), response.header("Content-Type"));
             }
         } catch (IllegalArgumentException ex) {
             throw exception(DEVICE_HTTP_FAILED, device.getDeviceCode(), "不支持的方法 " + method);

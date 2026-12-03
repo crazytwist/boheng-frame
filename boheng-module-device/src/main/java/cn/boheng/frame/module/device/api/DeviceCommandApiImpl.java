@@ -1,5 +1,6 @@
 package cn.boheng.frame.module.device.api;
 
+import cn.boheng.frame.framework.common.exception.ServiceException;
 import cn.boheng.frame.module.device.api.dto.DeviceCommandSendReqDTO;
 import cn.boheng.frame.module.device.api.dto.DeviceCommandResultDTO;
 import cn.boheng.frame.module.device.controller.admin.command.vo.DeviceCommandRespVO;
@@ -19,6 +20,13 @@ import org.springframework.validation.annotation.Validated;
 import static cn.boheng.frame.module.device.enums.DeviceEnums.CommandSourceTypeEnum;
 import static cn.boheng.frame.module.device.enums.DeviceEnums.CommandStatusEnum;
 import static cn.boheng.frame.module.device.enums.DeviceEnums.ErrorTypeEnum;
+import static cn.boheng.frame.module.device.enums.ErrorCodeConstants.DEVICE_ACCEPT_REJECTED;
+import static cn.boheng.frame.module.device.enums.ErrorCodeConstants.DEVICE_ACTION_DISABLED;
+import static cn.boheng.frame.module.device.enums.ErrorCodeConstants.DEVICE_ACTION_NOT_EXISTS;
+import static cn.boheng.frame.module.device.enums.ErrorCodeConstants.DEVICE_CALLBACK_DISABLED;
+import static cn.boheng.frame.module.device.enums.ErrorCodeConstants.DEVICE_HTTP_FAILED;
+import static cn.boheng.frame.module.device.enums.ErrorCodeConstants.DEVICE_NOT_EXISTS;
+import static cn.boheng.frame.module.device.enums.ErrorCodeConstants.DEVICE_UNAVAILABLE;
 
 /**
  * 设备命令契约实现。给流程引擎用的下发入口：
@@ -110,10 +118,45 @@ public class DeviceCommandApiImpl implements DeviceCommandApi {
             // 设备域的业务异常（忙/停用/超时等）在这里收口，Flow 只看结果
             result.setSuccess(false);
             result.setStatus(CommandStatusEnum.FAILED.getStatus());
-            result.setErrorType(ErrorTypeEnum.TRANSPORT.getType());
+            applyFailureClass(result, ex);
             result.setErrorMessage(StrUtil.maxLength(StrUtil.nullToEmpty(ex.getMessage()), 512));
             return result;
         }
+    }
+
+    /**
+     * 下发异常落成失败结果时的分类。
+     * 设备已经按协议拒绝的，沿用 DEVICE_REJECTED，不再一律写成传输失败；
+     * 连不上才是 TRANSPORT。配置类错误标 BUSINESS 且不可重试。
+     *
+     * @param result 返回给流程的结果
+     * @param ex 下发过程抛出的异常
+     */
+    private static void applyFailureClass(DeviceCommandResultDTO result, RuntimeException ex) {
+        if (!(ex instanceof ServiceException serviceException) || serviceException.getCode() == null) {
+            result.setErrorType(ErrorTypeEnum.TRANSPORT.getType());
+            return;
+        }
+        Integer code = serviceException.getCode();
+        if (DEVICE_ACCEPT_REJECTED.getCode().equals(code)) {
+            result.setErrorType(ErrorTypeEnum.DEVICE_REJECTED.getType());
+            return;
+        }
+        if (DEVICE_HTTP_FAILED.getCode().equals(code)) {
+            result.setErrorType(ErrorTypeEnum.TRANSPORT.getType());
+            result.setRetryable(true);
+            return;
+        }
+        if (DEVICE_NOT_EXISTS.getCode().equals(code)
+                || DEVICE_UNAVAILABLE.getCode().equals(code)
+                || DEVICE_ACTION_NOT_EXISTS.getCode().equals(code)
+                || DEVICE_ACTION_DISABLED.getCode().equals(code)
+                || DEVICE_CALLBACK_DISABLED.getCode().equals(code)) {
+            result.setErrorType(ErrorTypeEnum.BUSINESS.getType());
+            result.setRetryable(false);
+            return;
+        }
+        result.setErrorType(ErrorTypeEnum.TRANSPORT.getType());
     }
 
     /**

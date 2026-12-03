@@ -5,7 +5,6 @@ import cn.boheng.frame.framework.mybatis.core.mapper.BaseMapperX;
 import cn.boheng.frame.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.boheng.frame.module.device.controller.admin.command.vo.DeviceCommandPageReqVO;
 import cn.boheng.frame.module.device.dal.dataobject.command.DeviceCommandDO;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.time.LocalDateTime;
@@ -100,18 +99,12 @@ public interface DeviceCommandMapper extends BaseMapperX<DeviceCommandDO> {
     }
 
     /**
-     * 长时间没有结果、也没有截止时刻的命令标成失败（已占用、已下发），通常是调用中途服务重启。
-     *
-     * <p>不含 WAITING：动作显式配了「回调不超时」时 {@code timeout_at} 留空是正常状态，
-     * 拿它当中断处理会直接把这类命令打死，等于把「不超时」变成「15 分钟超时」。
-     * 这类命令由 {@link #countWaitingWithoutDeadline} 只做提示，不自动收口。</p>
+     * 长时间没有结果、也没有截止时刻的已占用或已下发命令。
+     * 逐条交给命令服务收口，才能带上失败分类并发布终态事件。
+     * 不含 WAITING：动作显式配了「回调不超时」时 timeout_at 留空是正常状态。
      */
-    default int failStaleAcquired(LocalDateTime before) {
-        return update(null, new LambdaUpdateWrapper<DeviceCommandDO>()
-                .set(DeviceCommandDO::getStatus, CommandStatusEnum.FAILED.getStatus())
-                .set(DeviceCommandDO::getWaitingFor, "")
-                .set(DeviceCommandDO::getFinishedAt, LocalDateTime.now())
-                .set(DeviceCommandDO::getErrorMsg, "调用中断，未拿到结果")
+    default List<DeviceCommandDO> selectStaleAcquired(LocalDateTime before) {
+        return selectList(new LambdaQueryWrapperX<DeviceCommandDO>()
                 .in(DeviceCommandDO::getStatus, CommandStatusEnum.ACQUIRED.getStatus(),
                         CommandStatusEnum.SENT.getStatus())
                 .lt(DeviceCommandDO::getAcquiredAt, before));

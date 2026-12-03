@@ -1,5 +1,6 @@
 package cn.boheng.frame.module.device.api;
 
+import cn.boheng.frame.framework.common.exception.ServiceException;
 import cn.boheng.frame.module.device.api.dto.DeviceCommandResultDTO;
 import cn.boheng.frame.module.device.api.dto.DeviceCommandSendReqDTO;
 import cn.boheng.frame.module.device.controller.admin.command.vo.DeviceCommandRespVO;
@@ -25,6 +26,9 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static cn.boheng.frame.module.device.enums.DeviceEnums.CommandSourceTypeEnum;
 import static cn.boheng.frame.module.device.enums.DeviceEnums.CommandStatusEnum;
+import static cn.boheng.frame.module.device.enums.DeviceEnums.ErrorTypeEnum;
+import static cn.boheng.frame.module.device.enums.ErrorCodeConstants.DEVICE_ACCEPT_REJECTED;
+import static cn.boheng.frame.module.device.enums.ErrorCodeConstants.DEVICE_UNAVAILABLE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -63,6 +67,16 @@ class DeviceCommandApiImplTest {
     private final AtomicBoolean collideOnInvoke = new AtomicBoolean(false);
 
     /**
+     * 为 true 时，invoke 不落命令，直接按设备拒绝抛出。
+     */
+    private final AtomicBoolean rejectBeforeInsert = new AtomicBoolean(false);
+
+    /**
+     * 为 true 时，invoke 不落命令，直接按设备不可用抛出。
+     */
+    private final AtomicBoolean unavailableBeforeInsert = new AtomicBoolean(false);
+
+    /**
      * 被测命令契约。
      */
     private DeviceCommandApiImpl api;
@@ -76,6 +90,8 @@ class DeviceCommandApiImplTest {
         commandIdSeq.set(100);
         invokeCount.set(0);
         collideOnInvoke.set(false);
+        rejectBeforeInsert.set(false);
+        unavailableBeforeInsert.set(false);
         currentTenantId = 1L;
 
         api = new DeviceCommandApiImpl();
@@ -207,6 +223,33 @@ class DeviceCommandApiImplTest {
     }
 
     /**
+     * 受理被拒且来源键对不上时，失败分类是设备拒绝，不是传输失败。
+     */
+    @Test
+    void sendClassifiesAcceptRejectAsDeviceRejected() {
+        rejectBeforeInsert.set(true);
+
+        DeviceCommandResultDTO result = api.send(sendReq(CommandSourceTypeEnum.FLOW.getType(), "flow:reject:n:1"));
+
+        assertFalse(result.getSuccess());
+        assertEquals(ErrorTypeEnum.DEVICE_REJECTED.getType(), result.getErrorType());
+        assertEquals(CommandStatusEnum.FAILED.getStatus(), result.getStatus());
+    }
+
+    /**
+     * 设备维护中一类配置错误标成业务失败，并且不可重试。
+     */
+    @Test
+    void sendClassifiesUnavailableAsBusiness() {
+        unavailableBeforeInsert.set(true);
+
+        DeviceCommandResultDTO result = api.send(sendReq(CommandSourceTypeEnum.FLOW.getType(), "flow:down:n:1"));
+
+        assertEquals(ErrorTypeEnum.BUSINESS.getType(), result.getErrorType());
+        assertEquals(Boolean.FALSE, result.getRetryable());
+    }
+
+    /**
      * 构造一次下发请求。
      */
     private DeviceCommandSendReqDTO sendReq(String sourceType, String sourceRef) {
@@ -324,6 +367,12 @@ class DeviceCommandApiImplTest {
             @Override
             public DeviceInvokeRespVO invoke(DeviceInvokeReqVO reqVO, DeviceCommandService.CommandSource source) {
                 invokeCount.incrementAndGet();
+                if (rejectBeforeInsert.get()) {
+                    throw new ServiceException(DEVICE_ACCEPT_REJECTED.getCode(), "设备拒绝受理");
+                }
+                if (unavailableBeforeInsert.get()) {
+                    throw new ServiceException(DEVICE_UNAVAILABLE.getCode(), "设备维护中");
+                }
                 DeviceCommandDO row = putCommand(currentTenantId, source.sourceType(), source.sourceRef(), CommandStatusEnum.WAITING.getStatus());
                 if (collideOnInvoke.get()) {
                     throw new RuntimeException("Duplicate entry for key uk_source");

@@ -1,6 +1,7 @@
 package cn.boheng.frame.module.device.service.callback;
 
 import cn.boheng.frame.framework.tenant.core.util.TenantUtils;
+import cn.boheng.frame.module.device.api.dto.DeviceCommandProgressEvent;
 import cn.boheng.frame.module.device.dal.dataobject.action.DeviceActionDO;
 import cn.boheng.frame.module.device.dal.dataobject.command.DeviceCommandDO;
 import cn.boheng.frame.module.device.dal.dataobject.device.DeviceInfoDO;
@@ -17,6 +18,7 @@ import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -101,6 +103,12 @@ public class DeviceCallbackService {
      */
     @Resource
     private DeviceCommandMapper deviceCommandMapper;
+
+    /**
+     * 跨模块事件发布。非终态回调要广播出去，否则流程侧看不见中间过程
+     */
+    @Resource
+    private ApplicationEventPublisher eventPublisher;
 
     /**
      * 命令记录服务
@@ -203,7 +211,7 @@ public class DeviceCallbackService {
             return new DeviceCallbackReceipt(403, "回调令牌不对", commandNo);
         }
         if (!terminal(command, body)) {
-            return pendingReceipt(command);
+            return pendingReceipt(command, body);
         }
         Long tenantId = command.getTenantId();
         boolean accepted = TenantUtils.execute(tenantId,
@@ -305,7 +313,7 @@ public class DeviceCallbackService {
         if (!terminal(command, body)) {
             // 定位到了，但这条报文只是任务过程中的一站（AGV 的 method 不是 end）。
             // 不结算、也不换下一个候选值——命令已经认出来了，再找下去只会重复判断。
-            return pendingReceipt(command);
+            return pendingReceipt(command, body);
         }
         Long tenantId = command.getTenantId();
         boolean accepted = TenantUtils.execute(tenantId,
@@ -347,10 +355,35 @@ public class DeviceCallbackService {
     }
 
     /**
-     * 收到了但还不能结算时的答复：回 200 让设备别重发，状态说明写在 msg 里
+     * 收到了但还不能结算时的答复：回 200 让设备别重发，状态说明写在 msg 里。
+     *
+     * <p>顺手把这条报文广播出去——不结算不等于不用记录。流程域监听后落一条
+     * {@code terminal=0} 的事件，「一条命令回调 5 次」才有中间 4 次的痕迹。</p>
      */
-    private static DeviceCallbackReceipt pendingReceipt(DeviceCommandDO command) {
+    private DeviceCallbackReceipt pendingReceipt(DeviceCommandDO command, String body) {
+        publishProgress(command, body);
         return new DeviceCallbackReceipt(200, "已收到，任务尚未结束，继续等待", command.getCommandNo());
+    }
+
+    /**
+     * 广播一次非终态回调。设备域到此为止：不结算、不改命令状态，只把报文交出去。
+     *
+     * <p>用租户上下文包住：回调线程默认没有租户头，流程侧查 {@code flow_step_execution}
+     * 会被租户拦截器加上 {@code tenant_id is null} 而查不到行。</p>
+     *
+     * <p>发布失败只记日志：设备回调的应答不能因为流程侧落库失败变成 5xx，
+     * 否则设备会当成没收到而无限重发。</p>
+     */
+    private void publishProgress(DeviceCommandDO command, String body) {
+        if (command.getId() == null || StrUtil.isBlank(body)) {
+            return;
+        }
+        try {
+            TenantUtils.execute(command.getTenantId(), () -> eventPublisher.publishEvent(
+                    new DeviceCommandProgressEvent(command.getId(), command.getCommandNo(), body)));
+        } catch (RuntimeException ex) {
+            log.warn("[progress][命令({}) 进度事件发布失败，不影响本次回调应答]", command.getCommandNo(), ex);
+        }
     }
 
     /**

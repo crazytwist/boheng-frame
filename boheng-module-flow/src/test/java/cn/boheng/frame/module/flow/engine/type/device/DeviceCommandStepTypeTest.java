@@ -5,6 +5,7 @@ import cn.boheng.frame.module.device.api.dto.DeviceCommandResultDTO;
 import cn.boheng.frame.module.flow.engine.type.StepExecutionContext;
 import cn.boheng.frame.module.flow.engine.type.StepOutcome;
 import cn.boheng.frame.module.flow.engine.type.config.DeviceCommandConfig;
+import cn.boheng.frame.module.flow.enums.FlowConstants;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import org.junit.jupiter.api.Test;
@@ -110,6 +111,60 @@ class DeviceCommandStepTypeTest {
         assertEquals(StepOutcome.Kind.FAILED, outcome.getKind());
         assertTrue(outcome.isRetryable());
         assertNull(outcome.getRetryable());
+    }
+
+    // ==================== 回报兜底超时 ====================
+
+    /**
+     * 没配就用类型默认值（30 分钟）。
+     *
+     * <p>这个值和节点执行超时（默认 5 分钟）不是一个量级，混用会把正常在跑的
+     * 物理动作判死：液相走一次梯度、培养箱孵育一轮都远超 5 分钟。</p>
+     */
+    @Test
+    void awaitTimeoutFallsBackToTypeDefault() {
+        DeviceCommandStepType type = new DeviceCommandStepType(mock(DeviceCommandApi.class));
+
+        assertEquals(FlowConstants.DEFAULT_AWAIT_TIMEOUT_MS, type.awaitTimeoutMs(new DeviceCommandConfig()));
+        assertEquals(FlowConstants.DEFAULT_AWAIT_TIMEOUT_MS, type.awaitTimeoutMs(null));
+    }
+
+    /**
+     * 节点配了秒数就按秒数走
+     */
+    @Test
+    void awaitTimeoutUsesConfiguredSeconds() {
+        DeviceCommandStepType type = new DeviceCommandStepType(mock(DeviceCommandApi.class));
+        DeviceCommandConfig config = new DeviceCommandConfig();
+        config.setAwaitTimeoutSec(600L);
+
+        assertEquals(600_000L, type.awaitTimeoutMs(config));
+    }
+
+    /**
+     * 配 0 或负数 = 愿意一直等（过夜孵育，隔天人工来收）。
+     * 必须返回哨兵值而不是 0——0 在协议里是「没声明」，会被引擎退回节点执行超时，
+     * 那样配了「一直等」的节点反而 5 分钟就被判死
+     */
+    @Test
+    void awaitTimeoutZeroMeansWaitForever() {
+        DeviceCommandStepType type = new DeviceCommandStepType(mock(DeviceCommandApi.class));
+        DeviceCommandConfig zero = new DeviceCommandConfig();
+        zero.setAwaitTimeoutSec(0L);
+
+        assertEquals(FlowConstants.NO_TIMEOUT_MS, type.awaitTimeoutMs(zero));
+    }
+
+    /**
+     * 超过上限按上限截断，避免一个手误把节点挂一年
+     */
+    @Test
+    void awaitTimeoutIsCapped() {
+        DeviceCommandStepType type = new DeviceCommandStepType(mock(DeviceCommandApi.class));
+        DeviceCommandConfig config = new DeviceCommandConfig();
+        config.setAwaitTimeoutSec(365L * 24 * 3600);
+
+        assertEquals(FlowConstants.MAX_AWAIT_TIMEOUT_MS, type.awaitTimeoutMs(config));
     }
 
     /**

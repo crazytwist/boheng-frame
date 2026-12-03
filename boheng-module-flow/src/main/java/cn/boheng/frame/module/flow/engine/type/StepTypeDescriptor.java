@@ -40,6 +40,28 @@ public interface StepTypeDescriptor {
     }
 
     /**
+     * 回报兜底超时（毫秒）：节点已经下发成功、进入等待后，最多再等多久。
+     *
+     * <p>这个值不能和 {@code timeoutMs} 共用一个字段，两者差一个量级：
+     * 受理超时是秒级（一次 HTTP 往返），执行超时是分钟级（设备自己的 callback_timeout_sec），
+     * 回报超时是分钟到小时级（设备干完活 + 网络抖动 + 对方系统排队）。
+     * 塞进同一个字段，结果必然是「要么太短误杀，要么太长挂死」。</p>
+     *
+     * <p>传配置对象而不是无参：同一能力在不同设备上量级差很远
+     * （酶标仪读数按秒，液相走梯度按小时），只能由节点配置决定，不能由类型写死。</p>
+     *
+     * <p><b>只对需要「等结果回来」的类型有意义</b>。同步返回的类型填了也没人读——
+     * 引擎只在落 WAITING 时调用它。</p>
+     *
+     * @param config 已按 {@link #configType()} 反序列化的节点配置，可能为 null
+     * @return 毫秒。<b>0 = 未声明</b>，调用方按自己的默认口径兜底（保持历史行为）；
+     *         <b>&lt;0 = 显式不设兜底</b>，节点一直等下去，由人工或取消收口
+     */
+    default long awaitTimeoutMs(Object config) {
+        return 0;
+    }
+
+    /**
      * 发布期校验类型专属配置。发现问题往 issues 里追加，nodeId 由调用方带入。
      */
     void validate(Object config, String nodeId, List<FlowIssue> issues);

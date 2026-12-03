@@ -1,16 +1,19 @@
 package cn.boheng.frame.module.flow.engine.execution;
 
 import cn.boheng.frame.module.flow.service.error.FlowErrorRecordService;
+import cn.boheng.frame.module.wms.api.SampleApi;
 import cn.boheng.frame.module.flow.dal.dataobject.definition.FlowDefinitionDO;
 import cn.boheng.frame.module.flow.dal.dataobject.definition.FlowNodeDO;
 import cn.boheng.frame.module.flow.dal.dataobject.execution.FlowBranchDecisionDO;
 import cn.boheng.frame.module.flow.dal.dataobject.execution.FlowExecutionDO;
+import cn.boheng.frame.module.flow.dal.dataobject.execution.FlowExecutionSampleDO;
 import cn.boheng.frame.module.flow.dal.dataobject.execution.FlowStepExecutionDO;
 import cn.boheng.frame.module.flow.dal.dataobject.step.FlowStepDO;
 import cn.boheng.frame.module.flow.dal.mysql.definition.FlowDefinitionMapper;
 import cn.boheng.frame.module.flow.dal.mysql.definition.FlowNodeMapper;
 import cn.boheng.frame.module.flow.dal.mysql.execution.FlowBranchDecisionMapper;
 import cn.boheng.frame.module.flow.dal.mysql.execution.FlowExecutionMapper;
+import cn.boheng.frame.module.flow.dal.mysql.execution.FlowExecutionSampleMapper;
 import cn.boheng.frame.module.flow.dal.mysql.execution.FlowStepExecutionMapper;
 import cn.boheng.frame.module.flow.dal.mysql.step.FlowStepMapper;
 import cn.boheng.frame.module.flow.engine.execution.scheduler.BranchResolver;
@@ -20,6 +23,7 @@ import cn.boheng.frame.module.flow.engine.signal.FlowSignalDispatcher;
 import cn.boheng.frame.module.flow.engine.type.StepExecutionContext;
 import cn.boheng.frame.module.flow.engine.type.StepExecutor;
 import cn.boheng.frame.module.flow.engine.type.StepOutcome;
+import cn.boheng.frame.module.flow.engine.type.StepTypeDescriptor;
 import cn.boheng.frame.module.flow.engine.type.StepTypeRegistry;
 import cn.boheng.frame.module.flow.enums.FlowConstants;
 import cn.boheng.frame.module.flow.framework.log.FlowLogContextHolder;
@@ -33,6 +37,7 @@ import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
@@ -106,6 +111,18 @@ public class FlowExecutionEngine {
      */
     @Resource
     private StepTypeRegistry typeRegistry;
+
+    /**
+     * 执行-样本关联表。启动时落 INPUT 绑定
+     */
+    @Resource
+    private FlowExecutionSampleMapper executionSampleMapper;
+
+    /**
+     * 样本契约。有实现时先确认业务编号存在再绑定；单测未装该 Bean 时只按字符串落库
+     */
+    @Autowired(required = false)
+    private SampleApi sampleApi;
 
     /**
      * 上下文
@@ -204,6 +221,8 @@ public class FlowExecutionEngine {
             contextHolder.saveSystem(execution.getId(), "executionNo", execution.getExecutionNo());
             contextHolder.saveSystem(execution.getId(), "executionId", execution.getId());
             contextHolder.saveSystem(execution.getId(), "businessKey", StrUtil.nullToEmpty(businessKey));
+            // 入参带样本就绑一条 INPUT，让「样本 → 流程」可反查。绑定失败不阻断启动
+            bindInputSample(execution.getId(), input);
             // 顶层节点（不在任何 loop body 内）建初始行；loop body 的行由 loop 驱动时展开
             Set<String> bodyNodes = collectLoopBodyNodes(graph);
             for (RuntimeNode node : graph.getNodes().values()) {
@@ -219,8 +238,60 @@ public class FlowExecutionEngine {
         }
     }
 
-    /** 合并流程声明默认值与启动入参；嵌套对象递归合并，数组和标量按启动入参覆盖。 */
-    @SuppressWarnings("unchecked")
+    /**
+     * 运行绑输入样本（role=INPUT）。
+     *
+     * <p>为什么非要有张表：{@code flow_execution.input_params} 是一段 JSON 文本，
+     * 按样本反查「这个样本跑过哪些实验」只能全表 {@code LIKE}，既不能建索引也不能 join；
+     * 权限按样本过滤更是无从下手。一行关联就是这些能力的地基。</p>
+     *
+     * <p>本期只做最小闭环：入参里有 {@code sampleId} 就记一条业务编号，没有就什么都不做。
+     * 编号与 {@code SampleApi} 一致，是字符串条码，不是样本表主键。
+     * 多输入、产出样本（role=OUTPUT）、以及「机器出一部分样本就先往下跑」的流式绑定
+     * 都在扇出落地时补——那时 seq 才有排序意义。</p>
+     *
+     * <p>任何异常都只记日志：绑定是附加信息，不能因为它失败了让整条流程起不来。</p>
+     */
+    private void bindInputSample(Long executionId, Map<String, Object> input) {
+        String sampleId = sampleCode(input.get(FlowConstants.PARAM_SAMPLE_ID));
+        if (sampleId == null) {
+            return;
+        }
+        try {
+            if (sampleApi != null && sampleApi.getSample(sampleId) == null) {
+                log.warn("[flow] 输入样本不存在，跳过绑定: exe={} sample={}", executionId, sampleId);
+                return;
+            }
+            if (executionSampleMapper.selectByTriple(executionId, sampleId,
+                    FlowExecutionSampleDO.ROLE_INPUT) != null) {
+                return; // 重启/重放时已经绑过
+            }
+            executionSampleMapper.insert(FlowExecutionSampleDO.builder()
+                    .executionId(executionId)
+                    .sampleId(sampleId)
+                    .role(FlowExecutionSampleDO.ROLE_INPUT)
+                    // 单一投入不留顺序号：seq 是给「流式扇出的第 N 个产出」排序用的，
+                    // 只有一个的时候写 0 会让「有没有顺序」这件事变得不可分辨
+                    .boundAt(LocalDateTime.now())
+                    .build());
+        } catch (RuntimeException ex) {
+            log.warn("[flow] 输入样本绑定失败，不阻断运行: exe={} sample={} err={}",
+                    executionId, sampleId, ex.getMessage());
+        }
+    }
+
+    /**
+     * 入参里的样本业务编号。条码是字符串，不能转成 Long，否则 S001 这类编码会被静默丢掉。
+     */
+    static String sampleCode(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
+    }
+
+    /** 合并流程声明默认值与启动入参；嵌套对象递归合并，数组和标量按启动入参覆盖。 */    @SuppressWarnings("unchecked")
     private static void deepMerge(Map<String, Object> target, Map<String, Object> override) {
         override.forEach((key, value) -> {
             Object current = target.get(key);
@@ -270,6 +341,9 @@ public class FlowExecutionEngine {
         }
         // 重绑执行维度：advance 会被信号/工作线程反复触发，确保日志始终指向本条运行
         FlowLogContextHolder.setExecutionNo(execution.getExecutionNo());
+        if (stopIfChecksumDrifted(execution)) {
+            return;
+        }
         PipelineGraph graph = loadGraph(execution);
         List<FlowStepExecutionDO> rows = stepExecutionMapper.selectByExecutionId(executionId);
         Map<String, FlowStepExecutionDO> latest = latestByNode(rows);
@@ -620,23 +694,56 @@ public class FlowExecutionEngine {
     }
 
     /**
-     * 等待截止时刻：TIMER 的 waitRef 就是到期时刻文本；设备等待按节点超时
+     * 等待截止时刻。TIMER 的 waitRef 本身就是到期时刻文本；
+     * 其余等待类节点按「回报兜底」算一个截止，交给扫描器判超时
      */
     private LocalDateTime deadlineOf(StepOutcome outcome, PipelineGraph graph, RuntimeNode node) {
         if (WaitingReason.TIMER.name().equals(outcome.getWaitingFor()) && StrUtil.isNotBlank(outcome.getWaitRef())) {
             return LocalDateTime.parse(outcome.getWaitRef());
         }
-        // 设备异步任务与外部系统回调：按节点超时给等待截止时刻，超时扫描按它判失败；
-        // 配成负数（-1）表示永不超时，不落 deadline，扫描器会跳过
-        if (WaitingReason.DEVICE_CALLBACK.name().equals(outcome.getWaitingFor())
-                || WaitingReason.EXTERNAL_CONFIRMATION.name().equals(outcome.getWaitingFor())) {
-            long timeoutMs = effectiveTimeout(graph, node);
-            if (timeoutMs < 0) {
-                return null;
-            }
-            return LocalDateTime.now().plus(timeoutMs, java.time.temporal.ChronoUnit.MILLIS);
+        String waitingFor = outcome.getWaitingFor();
+        if (!WaitingReason.DEVICE_CALLBACK.name().equals(waitingFor)
+                && !WaitingReason.DEVICE_COMMAND_CALLBACK.name().equals(waitingFor)
+                && !WaitingReason.EXTERNAL_CONFIRMATION.name().equals(waitingFor)) {
+            return null;
         }
-        return null;
+        // 等结果回来的时限：类型声明的回报兜底优先，没声明才退回节点执行超时（改造前的行为）。
+        // 这两个值差一个量级——执行超时管「一次 HTTP 往返」，回报超时管「设备把活干完」。
+        // 拿执行超时去等液相梯度或过夜孵育，会在设备正常干活时把流程判死；
+        // 反过来拿回报超时当执行超时，下发失败要等半小时才发现。
+        long timeoutMs = awaitTimeoutOf(graph, node);
+        if (timeoutMs == 0) {
+            timeoutMs = effectiveTimeout(graph, node);
+        }
+        if (timeoutMs < 0) {
+            // 显式不设兜底：不落 deadline，扫描器跳过，由人工或取消收口
+            return null;
+        }
+        return LocalDateTime.now().plus(timeoutMs, java.time.temporal.ChronoUnit.MILLIS);
+    }
+
+    /**
+     * 类型声明的回报兜底超时。返回 0 表示该类型没声明，由调用方退回节点超时。
+     *
+     * <p>解析失败按「没声明」处理而不是抛异常：这里在结算路径上，
+     * 一个配置手误不该把一次正常的节点推进整个打断。</p>
+     */
+    private long awaitTimeoutOf(PipelineGraph graph, RuntimeNode node) {
+        if (node == null || StrUtil.isBlank(node.getStepType())) {
+            return 0;
+        }
+        try {
+            StepTypeDescriptor descriptor = typeRegistry.getDescriptor(node.getStepType());
+            if (descriptor == null) {
+                return 0;
+            }
+            return descriptor.awaitTimeoutMs(
+                    typeRegistry.parseConfig(node.getStepType(), node.getTypeConfig()));
+        } catch (RuntimeException ex) {
+            log.warn("[flow] 回报兜底超时取值失败，按节点超时处理: node={} err={}",
+                    node.getNodeId(), ex.getMessage());
+            return 0;
+        }
     }
 
     /**
@@ -813,7 +920,15 @@ public class FlowExecutionEngine {
             advance(execution.getId());
             return;
         }
-        int created = 0;
+        // 先落等待和计划组数，再启动子执行。反过来会有两个坑：
+        // 子执行瞬间完成时父行还是 RUNNING，信号被丢掉；
+        // 只改顺序的话，第 1 个孩子结束时其余还没建，按「已建出来的都终态」会提前收口。
+        row.setStatus(StepStatus.WAITING.name());
+        row.setWaitingFor(WaitingReason.CHILD.name());
+        row.setWaitRef(execution.getId() + ":" + node.getNodeId() + ":" + row.getAttempt());
+        row.setOutputData(JSONUtil.toJsonStr(Map.of("children", plan.size())));
+        row.setDeadlineAt(childDeadline(node));
+        stepExecutionMapper.updateById(row);
         for (int i = 0; i < plan.size(); i++) {
             cn.boheng.frame.module.flow.engine.type.config.DispatchPlanEntry entry = plan.get(i);
             FlowDefinitionDO child = resolveChildDefinition(entry.getPipelineKey(), entry.getVersion());
@@ -828,14 +943,32 @@ public class FlowExecutionEngine {
                 start(child, entry.getInputJson(), TriggerType.CHILD.name(), StrUtil.nullToEmpty(execution.getTriggeredBy()),
                         businessKey, execution.getId(), node.getNodeId(), row.getAttempt(),
                         fanout ? i : null);
-                created++;
             }
         }
-        row.setStatus(StepStatus.WAITING.name());
-        row.setWaitingFor(WaitingReason.CHILD.name());
-        row.setWaitRef(execution.getId() + ":" + node.getNodeId() + ":" + row.getAttempt());
-        row.setOutputData(JSONUtil.toJsonStr(Map.of("children", plan.size())));
-        stepExecutionMapper.updateById(row);
+        // 子执行可能在 start 里已经收口；这里再看一眼，覆盖「启动前就已全部终态」的重放
+        convergeChildren(execution.getId(), node.getNodeId(), row.getAttempt());
+    }
+
+    /**
+     * 按库里的最新等待行再判一次子流程是否收齐。
+     */
+    private void convergeChildren(Long parentExecutionId, String parentNodeId, Integer parentAttempt) {
+        onChildFinished(parentExecutionId, parentNodeId, parentAttempt, null, true);
+    }
+
+    /**
+     * 子流程等待的兜底截止。节点显式配了正数超时就用它，显式不超时则不设；
+     * 没配时用 24 小时，避免子执行丢失信号后父节点永远挂着。
+     */
+    private LocalDateTime childDeadline(RuntimeNode node) {
+        Long override = node == null ? null : node.runTimeoutMs();
+        if (override != null && override < 0) {
+            return null;
+        }
+        long timeoutMs = override != null && override > 0
+                ? Math.min(override, FlowConstants.MAX_AWAIT_TIMEOUT_MS)
+                : FlowConstants.MAX_AWAIT_TIMEOUT_MS;
+        return LocalDateTime.now().plusSeconds(Math.max(1, timeoutMs / 1000));
     }
 
     /**
@@ -873,7 +1006,8 @@ public class FlowExecutionEngine {
      */
     public void onChildFinished(Long parentExecutionId, String parentNodeId, Integer parentAttempt,
                                 Integer groupIndex, boolean childSuccess) {
-        FlowStepExecutionDO row = stepExecutionMapper.selectLatestAttempt(parentExecutionId, parentNodeId, 0);
+        // 按等待状态定位，不写死 iterationNo：子流程节点在循环体内时轮次不是 0
+        FlowStepExecutionDO row = stepExecutionMapper.selectWaitingByNode(parentExecutionId, parentNodeId);
         if (row == null || !StepStatus.WAITING.name().equals(row.getStatus()) || !row.getAttempt().equals(parentAttempt)) {
             return;
         }
@@ -883,7 +1017,11 @@ public class FlowExecutionEngine {
         }
         List<FlowExecutionDO> children = executionMapper.selectByParent(parentExecutionId, parentNodeId, parentAttempt);
         boolean allTerminal = children.stream().allMatch(c -> ExecutionStatus.isTerminal(c.getStatus()));
-        if (!allTerminal) {
+        int expected = declaredChildCount(row.getOutputData());
+        if (expected < 0) {
+            expected = children.size();
+        }
+        if (!childGroupReady(children.size(), expected, allTerminal)) {
             return;
         }
         boolean anySuccess = children.stream().anyMatch(c -> ExecutionStatus.SUCCESS.name().equals(c.getStatus()));
@@ -916,7 +1054,8 @@ public class FlowExecutionEngine {
         stepExecutionMapper.updateById(row);
         // 扇出汇合结果进上下文，下游节点按参数映射取 node.{subflow}.children
         if (ok) {
-            contextHolder.saveNodeOutput(parentExecutionId, parentNodeId, 0,
+            contextHolder.saveNodeOutput(parentExecutionId, parentNodeId,
+                    row.getIterationNo() == null ? 0 : row.getIterationNo(),
                     outputJson, "{\"children\":\"children\"}");
         }
         advance(parentExecutionId);
@@ -949,19 +1088,23 @@ public class FlowExecutionEngine {
             return;
         }
         List<FlowStepExecutionDO> rows = stepExecutionMapper.selectByExecutionId(executionId);
+        // 「全部终态」必须扫全表：还在重试中的旧行、还在跑的当前行，任一行没落定都不能收尾
         boolean allTerminal = rows.stream().allMatch(DagScheduler::isTerminal);
         if (!allTerminal) {
             return;
         }
-        boolean hasDead = rows.stream().anyMatch(r -> StepStatus.DEAD.name().equals(r.getStatus())
-                || StepStatus.FAILED.name().equals(r.getStatus()));
-        if (hasDead) {
+        // 「成败」只看每个节点的最新一次尝试。重试是「旧行置 FAILED + 新行重跑」，
+        // 旧 FAILED 行不会被删，所以拿全表 any(DEAD||FAILED) 判，重试救回来的流程
+        // 也会被旧行拖成 FAILED——这正是改造前 F1 的表现。
+        Map<String, FlowStepExecutionDO> latest = latestByNode(rows);
+        if (hasFailedNode(rows)) {
             finalizeExecution(executionId, ExecutionStatus.FAILED.name(), "FLOW_STEP_DEAD", "存在失败节点");
             return;
         }
-        // 汇总各顶层节点输出
+        // 汇总各顶层节点输出。同样只看最新行：循环跑过多轮、或某轮被裁剪过，
+        // 拿历史行汇总会把「上一轮的输出」当成这次的结果
         Map<String, Object> output = new LinkedHashMap<>();
-        for (FlowStepExecutionDO row : rows) {
+        for (FlowStepExecutionDO row : latest.values()) {
             if (StepStatus.SUCCESS.name().equals(row.getStatus()) && StrUtil.isNotBlank(row.getOutputData())) {
                 output.put(row.getNodeId(), JSONUtil.parseObj(row.getOutputData()));
             }
@@ -1038,9 +1181,62 @@ public class FlowExecutionEngine {
     }
 
     /**
+     * 启动时记下的定义指纹和当前定义不一致时，停止推进并判失败。
+     * 指纹为空的历史运行不拦截。
+     */
+    private boolean stopIfChecksumDrifted(FlowExecutionDO execution) {
+        FlowDefinitionDO definition = definitionMapper.selectById(execution.getDefinitionId());
+        if (definition == null || !checksumDrifted(execution.getChecksum(), definition.getChecksum())) {
+            return false;
+        }
+        log.warn("[flow] 定义指纹已变化，停止推进: exe={} frozen={} current={}",
+                execution.getId(), execution.getChecksum(), definition.getChecksum());
+        failExecution(execution.getId(), "FLOW_EXECUTION_CHECKSUM_DRIFT", "流程定义已变化，停止推进");
+        return true;
+    }
+
+    /**
+     * 两边都有指纹且不相等，才算漂移。
+     */
+    static boolean checksumDrifted(String frozen, String current) {
+        if (frozen == null || frozen.isBlank() || current == null || current.isBlank()) {
+            return false;
+        }
+        return !frozen.equals(current);
+    }
+
+    /**
+     * 从等待行的 output_data 读计划子执行组数。没有这个字段时返回 -1，调用方按已建出的组数处理。
+     */
+    static int declaredChildCount(String outputData) {
+        if (outputData == null || outputData.isBlank()) {
+            return -1;
+        }
+        try {
+            Integer count = JSONUtil.parseObj(outputData).getInt("children");
+            return count == null ? -1 : count;
+        } catch (RuntimeException ex) {
+            return -1;
+        }
+    }
+
+    /**
+     * 计划组数都已建出，且全部进入终态，父节点才能收口。
+     */
+    static boolean childGroupReady(int created, int expected, boolean allTerminal) {
+        return allTerminal && expected >= 0 && created >= expected;
+    }
+
+    /**
      * 每节点当前迭代的最新尝试行
      */
-    private Map<String, FlowStepExecutionDO> latestByNode(List<FlowStepExecutionDO> rows) {
+    /**
+     * 每个节点取最新一次尝试（轮次优先，其次尝试序号）。
+     *
+     * <p>「最新」不等于「最后插入」：循环会把轮次抬高，重试会把尝试抬高，
+     * 两个维度都要比，只比 id 在乱序写入时会取错。</p>
+     */
+    static Map<String, FlowStepExecutionDO> latestByNode(List<FlowStepExecutionDO> rows) {
         Map<String, FlowStepExecutionDO> latest = new HashMap<>();
         for (FlowStepExecutionDO row : rows) {
             FlowStepExecutionDO current = latest.get(row.getNodeId());
@@ -1051,6 +1247,21 @@ public class FlowExecutionEngine {
             }
         }
         return latest;
+    }
+
+    /**
+     * 最新尝试里还有没有失败节点。收尾判成败用。
+     *
+     * <p>不能拿全表 {@code any(DEAD || FAILED)}：重试不会删旧行，旧行永远留着 FAILED，
+     * 于是「第 1 次失败、第 2 次成功」的节点会被旧行拖累，整条运行判失败。
+     * 这个判据是 F1 的修复点，改动前它直接扫 rows。</p>
+     *
+     * <p>注意 {@code SKIPPED} 不算失败：被分支裁掉的节点本来就不该参与成败判定。</p>
+     */
+    static boolean hasFailedNode(List<FlowStepExecutionDO> rows) {
+        return latestByNode(rows).values().stream()
+                .anyMatch(r -> StepStatus.DEAD.name().equals(r.getStatus())
+                        || StepStatus.FAILED.name().equals(r.getStatus()));
     }
 
     /**

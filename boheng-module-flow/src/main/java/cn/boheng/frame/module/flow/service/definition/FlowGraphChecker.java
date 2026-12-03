@@ -288,13 +288,13 @@ public final class FlowGraphChecker {
                                     + "】只能取直接前置的输出，【" + StrUtil.nullToEmpty(mapping.getNodeId()) + "】不是前置"));
                 }
             }
-            // route：出口目标必须存在
-            if (FlowConstants.STEP_ROUTE.equals(node.getStepType()) && node.getBranches() != null) {
+            // route / validate：出口目标必须存在
+            if (StepTypeRegistry.isBranchType(node.getStepType()) && node.getBranches() != null) {
                 for (Map.Entry<String, List<String>> entry : node.getBranches().entrySet()) {
                     for (String target : entry.getValue() == null ? List.<String>of() : entry.getValue()) {
                         if (!byId.containsKey(target)) {
                             issues.add(new FlowIssue(node.getNodeId(),
-                                    "路由节点【" + label + "】的出口【" + entry.getKey()
+                                    "节点【" + label + "】的出口【" + entry.getKey()
                                             + "】指向的节点【" + target + "】不存在"));
                         }
                     }

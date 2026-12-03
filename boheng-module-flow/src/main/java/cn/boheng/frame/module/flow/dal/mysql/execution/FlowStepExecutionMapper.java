@@ -80,12 +80,19 @@ public interface FlowStepExecutionMapper extends BaseMapperX<FlowStepExecutionDO
     /**
      * 按执行 + 节点找仍在等待的行。循环内节点的 iterationNo 不为 0，
      * 所以外部回调不能复用「固定 iterationNo」的那条查询。
+     *
+     * <p>排序不能省：正常情况下同一个节点只会有一行 WAITING，但一旦出现
+     * 「上一轮的行忘了收口」这类异常，没有排序的 LIMIT 1 会随机拿到其中一行，
+     * 表现成「有时能确认、有时不能」的间歇故障。按轮次与尝试倒序取最新，
+     * 至少保证行为确定。</p>
      */
     default FlowStepExecutionDO selectWaitingByNode(Long executionId, String nodeId) {
         return selectOne(new LambdaQueryWrapperX<FlowStepExecutionDO>()
                 .eq(FlowStepExecutionDO::getExecutionId, executionId)
                 .eq(FlowStepExecutionDO::getNodeId, nodeId)
                 .eq(FlowStepExecutionDO::getStatus, StepStatus.WAITING.name())
+                .orderByDesc(FlowStepExecutionDO::getIterationNo)
+                .orderByDesc(FlowStepExecutionDO::getAttempt)
                 .last("LIMIT 1"));
     }
 

@@ -13,6 +13,7 @@ import cn.boheng.frame.module.flow.controller.admin.definition.vo.FlowNodeRespVO
 import cn.boheng.frame.module.flow.dal.dataobject.definition.FlowDefinitionDO;
 import cn.boheng.frame.module.flow.dal.dataobject.definition.FlowNodeDO;
 import cn.boheng.frame.module.flow.dal.dataobject.step.FlowStepDO;
+import cn.boheng.frame.module.flow.dal.mysql.execution.FlowExecutionMapper;
 import cn.boheng.frame.module.flow.dal.mysql.definition.FlowDefinitionMapper;
 import cn.boheng.frame.module.flow.dal.mysql.definition.FlowNodeMapper;
 import cn.boheng.frame.module.flow.dal.mysql.step.FlowStepMapper;
@@ -43,6 +44,7 @@ import static cn.boheng.frame.module.flow.enums.ErrorCodeConstants.FLOW_DEFINITI
 import static cn.boheng.frame.module.flow.enums.ErrorCodeConstants.FLOW_DEFINITION_NOT_EXISTS;
 import static cn.boheng.frame.module.flow.enums.ErrorCodeConstants.FLOW_DEFINITION_RETIRE_STATUS;
 import static cn.boheng.frame.module.flow.enums.ErrorCodeConstants.FLOW_DEFINITION_REVISE_STATUS;
+import static cn.boheng.frame.module.flow.enums.ErrorCodeConstants.FLOW_DEFINITION_ROLLBACK_RUNNING;
 
 /**
  * 流程定义的草稿、发布和修订。节点在自己的表里，通过关联挂到版本上。
@@ -57,6 +59,12 @@ public class FlowDefinitionServiceImpl implements FlowDefinitionService {
      */
     @Resource
     private FlowDefinitionMapper flowDefinitionMapper;
+
+    /**
+     * 运行表。退回草稿前确认没有正在读这个版本的执行
+     */
+    @Resource
+    private FlowExecutionMapper flowExecutionMapper;
 
     /**
      * 流程节点表。一条记录是流程对能力的一次引用，或一个控制类节点
@@ -234,6 +242,11 @@ public class FlowDefinitionServiceImpl implements FlowDefinitionService {
                 && !FlowConstants.STATUS_RETIRED.equals(definition.getStatus())) {
             throw exception(FLOW_DEFINITION_LOCKED, definition.getPipelineKey(), definition.getVersion(),
                     FlowConstants.statusLabel(definition.getStatus()));
+        }
+        long running = flowExecutionMapper.countRunningByDefinition(definition.getId());
+        if (running > 0) {
+            throw exception(FLOW_DEFINITION_ROLLBACK_RUNNING, definition.getPipelineKey(),
+                    definition.getVersion(), running);
         }
         definition.setStatus(FlowConstants.STATUS_DRAFT);
         definition.setChecksum(null);

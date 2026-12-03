@@ -25,7 +25,8 @@ import static cn.boheng.frame.module.flow.enums.FlowRuntimeEnums.WaitingReason;
 /**
  * 流程后台扫描器。每 20 秒一轮：
  * ① TIMER 等待到点 → 发定时信号唤醒；
- * ② WAITING 超过 deadline 的节点 → 按失败结算（重试或 DEAD）。
+ * ② WAITING 超过 deadline 的节点 → 按失败结算（重试或 DEAD）；
+ * ③ 设备命令等待：先查命令终态，再判回报兜底 —— 只查不发，绝不重新下发。
  * 不依赖外部定时组件；跨租户用 TenantUtils.executeIgnore（照设备域 Sweeper 的模式）。
  */
 @Component
@@ -119,7 +120,16 @@ public class FlowExecutionSweeper {
         LocalDateTime now = LocalDateTime.now();
         for (FlowStepExecutionDO row : waiting) {
             if (WaitingReason.DEVICE_COMMAND_CALLBACK.name().equals(row.getWaitingFor())) {
+                // 设备命令有两件事要先后做，顺序不能颠倒：
+                // ① 先查命令是不是已经终态了——终态回调可能落在别的入口，这里补一刀
                 signalDispatcher.deviceCommandSignal(row);
+                // ② 再判回报兜底。设备已受理却一直不回报，只能收口成失败。
+                //    这里只「查」不「发」：命令已经在设备手里，重发等于让物理动作执行两次
+                //    （酶标仪重读、机械臂重抓），代价比判失败大得多。
+                //    迟到的回调仍会落 flow_step_event 留下事实，只是不再推进图。
+                if (row.getDeadlineAt() != null && !now.isBefore(row.getDeadlineAt())) {
+                    signalDispatcher.deviceCommandTimeout(row);
+                }
                 continue;
             }
             if (row.getDeadlineAt() == null) {
@@ -132,6 +142,8 @@ public class FlowExecutionSweeper {
                     signalDispatcher.deviceTaskTimeout(execution.getId(), row.getNodeId(), row.getAttempt());
                 } else if (WaitingReason.EXTERNAL_CONFIRMATION.name().equals(row.getWaitingFor())) {
                     signalDispatcher.externalCallbackTimeout(execution.getId(), row.getNodeId(), row.getAttempt());
+                } else if (WaitingReason.CHILD.name().equals(row.getWaitingFor())) {
+                    signalDispatcher.childTimeout(row);
                 }
             }
         }

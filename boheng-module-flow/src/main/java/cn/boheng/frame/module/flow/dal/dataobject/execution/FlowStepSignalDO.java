@@ -63,6 +63,31 @@ public class FlowStepSignalDO extends TenantBaseDO {
     private String signalType;
 
     /**
+     * 按哪条完成判据结算：TERMINAL / COUNT / ALL_OF / ANY_OF / THRESHOLD / CUSTOM
+     */
+    private String rule;
+
+    /**
+     * 结算时已收到的事件数
+     */
+    private Integer received;
+
+    /**
+     * 判据要求的事件数。TERMINAL 恒为 1
+     */
+    private Integer expected;
+
+    /**
+     * 未到达的 event_key 列表。超时或部分失败时说明缺什么
+     */
+    private String missing;
+
+    /**
+     * 判定说明。一句话能读懂为什么算完或为什么判失败
+     */
+    private String reason;
+
+    /**
      * 信号内容 JSON。人工备注、子运行结果等
      */
     private String payload;

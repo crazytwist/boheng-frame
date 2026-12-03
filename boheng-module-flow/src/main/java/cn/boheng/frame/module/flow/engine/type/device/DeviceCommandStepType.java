@@ -61,6 +61,26 @@ public class DeviceCommandStepType implements StepTypeDescriptor, StepExecutor {
         return DeviceCommandConfig.class;
     }
 
+    /**
+     * 回报兜底超时。节点没配就用类型默认值。
+     *
+     * <p>下发是同步的：{@code send} 里已经完成了 HTTP 往返，所以执行器返回 WAITING 时
+     * 设备一定已经受理。从这里开始等的就是「设备把活干完」，量级和受理超时完全不同，
+     * 必须单独取值（见 {@link StepTypeDescriptor#awaitTimeoutMs(Object)}）。</p>
+     */
+    @Override
+    public long awaitTimeoutMs(Object config) {
+        Long sec = config instanceof DeviceCommandConfig device ? device.getAwaitTimeoutSec() : null;
+        if (sec == null) {
+            return FlowConstants.DEFAULT_AWAIT_TIMEOUT_MS;
+        }
+        if (sec <= 0) {
+            // 显式配 0 或负数：这条命令愿意一直等（如过夜孵育，人工隔天来收）
+            return FlowConstants.NO_TIMEOUT_MS;
+        }
+        return Math.min(sec * 1000L, FlowConstants.MAX_AWAIT_TIMEOUT_MS);
+    }
+
     @Override
     public void validate(Object config, String nodeId, List<FlowIssue> issues) {
         if (!(config instanceof DeviceCommandConfig device)) {

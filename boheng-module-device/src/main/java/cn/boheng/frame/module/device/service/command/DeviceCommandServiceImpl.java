@@ -56,6 +56,21 @@ import static cn.boheng.frame.module.device.enums.DeviceEnums.ResultModeEnum;
 @Service
 @Slf4j
 public class DeviceCommandServiceImpl implements DeviceCommandService {
+
+    /**
+     * 命令留档正文上限（字符）。
+     *
+     * <p>只约束 {@code device_command.response_json} 这个「留档摘要」字段：
+     * 超过时截断并在正文尾部打标记 + ERROR 日志，保证不静默。</p>
+     *
+     * <p><b>不约束</b> {@code device_data_raw.raw_json}（L0 原始数据）——
+     * {@link #applyCodec} 就是从这里取正文做解析的，截断会直接破坏 KPI 解析；
+     * L0 存全文，超限由 MySQL 报错，而不是静默丢数据。</p>
+     *
+     * <p>背景：4KB 截断曾经发生在 HTTP 层，导致超长响应被误判、L0 永久缺失。</p>
+     */
+    private static final int MAX_STORED_BODY = 4 * 1024 * 1024;
+
     /**
      * 命令记录表
      */
@@ -165,7 +180,8 @@ public class DeviceCommandServiceImpl implements DeviceCommandService {
         command.setFinishedAt(now);
         command.setCodecCode(StrUtil.blankToDefault(StrUtil.trimToNull(codecCode), command.getCodecCode()));
         command.setRequestJson(envelope("method", resp.getHttpMethod(), "url", resp.getRequestUrl(), "body", resp.getRequestBody()));
-        command.setResponseJson(envelope("status", resp.getStatus(), "contentType", resp.getContentType(), "body", resp.getBody()));
+        command.setResponseJson(envelope("status", resp.getStatus(), "contentType", resp.getContentType(),
+                "body", bodyForStore(resp.getBody())));
         command.setPayloadJson(jsonText(resp.getRequestBody()));
         if (!ok) {
             command.setErrorMsg(limit(StrUtil.blankToDefault(verdict.message(),
@@ -258,7 +274,7 @@ public class DeviceCommandServiceImpl implements DeviceCommandService {
         }
         DeviceCommandDO result = new DeviceCommandDO();
         result.setId(commandId);
-        result.setResponseJson(envelope("status", 200, "contentType", contentType, "body", body));
+        result.setResponseJson(envelope("status", 200, "contentType", contentType, "body", bodyForStore(body)));
         result.setDataRawId(command.getDataRawId());
         result.setErrorMsg(command.getErrorMsg());
         result.setErrorType(verdict.errorType());
@@ -762,6 +778,22 @@ public class DeviceCommandServiceImpl implements DeviceCommandService {
     /**
      * 截断到数据库列能放下的长度
      */
+    /**
+     * 落库前给正文做上限保护。
+     *
+     * <p>超过 {@link #MAX_STORED_BODY} 时截断并追加标记，同时 ERROR 日志——宁可留档不全，
+     * 也不能静默丢数据而不留痕。<b>结果判定与解析必须用原文</b>，不要用本方法的返回值。</p>
+     */
+    private static String bodyForStore(String body) {
+        if (body == null || body.length() <= MAX_STORED_BODY) {
+            return body;
+        }
+        log.error("[bodyForStore][响应正文 {} 字符超过留档上限 {}，落库将截断；判定与解析仍使用全文]",
+                body.length(), MAX_STORED_BODY);
+        return body.substring(0, MAX_STORED_BODY)
+                + "...[truncated: original " + body.length() + " chars]";
+    }
+
     private static String limit(String text, int max) {
         if (text == null) {
             return null;

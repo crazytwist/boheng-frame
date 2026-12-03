@@ -105,13 +105,34 @@ public class StepTypeRegistry {
     }
 
     /**
-     * 内置类型 key 的便捷判断
+     * 内置类型 key 的便捷判断。
+     *
+     * <p>这一份必须和控制类的 {@code role() == CONTROL} 对得上：发布校验拿它判断
+     * 「节点可以不挂能力（step_id 为空）」，白名单漏一个类型，那种节点就会被当成
+     * 「引用了不存在的步骤」在发布期直接拒掉——代码是对的，配不出来。</p>
+     *
+     * <p>{@code validate} 就是这个漏网之鱼：它返回 {@code StepRole.CONTROL}，
+     * 逻辑全在 type_config 里，本来不需要挂能力目录。</p>
      */
     public static boolean isControlType(String type) {
         return FlowConstants.STEP_ROUTE.equals(type)
+                || FlowConstants.STEP_VALIDATE.equals(type)
                 || FlowConstants.STEP_LOOP.equals(type)
                 || FlowConstants.STEP_SUBFLOW.equals(type)
                 || FlowConstants.STEP_TIMER_WAIT.equals(type);
+    }
+
+    /**
+     * 带出口映射的控制类：{@code route} 与 {@code validate}。
+     *
+     * <p>两者的共同点：{@code type_config.branches} 是唯一配置来源，
+     * 但运行时 {@code BranchResolver} 只读 {@code flow_node.branches} 列。
+     * 所以保存节点时必须把 type_config 里的 branches 同步落到那一列——
+     * 少同步一个类型，它的出口就是死的：配了 fail 分支，运行时不认。</p>
+     */
+    public static boolean isBranchType(String type) {
+        return FlowConstants.STEP_ROUTE.equals(type)
+                || FlowConstants.STEP_VALIDATE.equals(type);
     }
 
 }

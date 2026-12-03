@@ -16,6 +16,8 @@ import org.springframework.validation.annotation.Validated;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.boheng.frame.module.device.enums.DeviceEnums.DeviceStatusEnum;
 
@@ -53,8 +55,21 @@ public class DeviceApiImpl implements DeviceApi {
 
     @Override
     public List<DeviceSummaryDTO> selectDevices(DeviceSelectReqDTO reqVO) {
-        // 设备域只按台账条件筛选；历史 requireIdle 入参不再用于拦截。
         List<DeviceInfoDO> devices = deviceInfoMapper.selectListByTypeCode(reqVO.getDeviceTypeCode());
+
+        // 能力过滤：动作挂在设备类型上，同类型设备能力完全一致，查一次就够。
+        // 语义是「全部具备」——调用方要 READ_PLATE + OPEN_DOOR，两个都得有；
+        // 缺任一动作就把整个类型排掉，不必再逐台判断。
+        Set<String> requiredActions = reqVO.getActionCodes() == null ? Set.of()
+                : reqVO.getActionCodes().stream()
+                        .filter(StrUtil::isNotBlank)
+                        .map(String::trim)
+                        .collect(Collectors.toSet());
+        if (!requiredActions.isEmpty()
+                && !enabledActionCodes(reqVO.getDeviceTypeCode()).containsAll(requiredActions)) {
+            return List.of();
+        }
+
         List<DeviceSummaryDTO> result = new ArrayList<>();
         for (DeviceInfoDO device : devices) {
             // 在线过滤
@@ -116,16 +131,28 @@ public class DeviceApiImpl implements DeviceApi {
         if (device == null) {
             return List.of();
         }
-        List<DeviceActionDO> actions = deviceActionMapper.selectListByTypeCode(device.getDeviceTypeCode());
+        return List.copyOf(enabledActionCodes(device.getDeviceTypeCode()));
+    }
+
+    /**
+     * 某设备类型当前启用的动作编码集合。
+     *
+     * <p>动作挂在类型上（{@code device_action.device_type_code}），所以同类型的所有设备
+     * 能力完全一致——筛选设备和校验能力都走这里，不要按实例逐台查。</p>
+     */
+    private Set<String> enabledActionCodes(String deviceTypeCode) {
+        if (StrUtil.isBlank(deviceTypeCode)) {
+            return Set.of();
+        }
+        List<DeviceActionDO> actions = deviceActionMapper.selectListByTypeCode(deviceTypeCode.trim());
         if (actions == null || actions.isEmpty()) {
-            return List.of();
+            return Set.of();
         }
         return actions.stream()
                 .filter(action -> action.getStatus() == null || action.getStatus() == 0)
                 .map(DeviceActionDO::getActionCode)
                 .filter(StrUtil::isNotBlank)
-                .distinct()
-                .toList();
+                .collect(Collectors.toSet());
     }
 
     /**

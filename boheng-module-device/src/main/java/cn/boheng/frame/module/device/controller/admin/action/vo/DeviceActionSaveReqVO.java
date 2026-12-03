@@ -104,7 +104,7 @@ public class DeviceActionSaveReqVO {
     private Integer pollMaxTimes;
 
     @Schema(description = "结果怎么拿: SYNC_RETURN 直接看响应/CALLBACK 等设备回调", example = "SYNC_RETURN")
-    @Pattern(regexp = "SYNC_RETURN|CALLBACK|POLL", message = "结果方式只能是同步返回、设备回调或平台轮询")
+    @Pattern(regexp = "SYNC_RETURN|CALLBACK", message = "结果方式只能是同步返回或设备回调；平台轮询尚未实现")
     private String resultMode;
 
     @Schema(description = "等回调的秒数，空则用设备默认；0 表示不超时（由流程节点超时兜底）", example = "120")

@@ -10,6 +10,10 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
+import cn.boheng.frame.module.device.service.result.ResultVerdict;
+
+import static cn.boheng.frame.module.device.enums.DeviceEnums.ErrorTypeEnum;
+
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -20,7 +24,7 @@ import java.util.concurrent.TimeUnit;
  * 收尾没人管的命令。
  *
  * 回调命令只在数据库中等待，不占用请求线程。这里每分钟扫描一次，
- * 过期命令逐条收口并释放设备占用；其他中断命令按失败结束。
+ * 过期命令逐条收口并释放设备占用；调用中断的命令逐条标失败并发布终态事件。
  */
 @Component
 @Slf4j
@@ -92,8 +96,14 @@ public class DeviceCommandSweeper {
                         command.getId(), "超过回调截止时间仍未收到回调"));
                 timedOut++;
             }
-            int failed = TenantUtils.executeIgnore(
-                    () -> deviceCommandMapper.failStaleAcquired(now.minusMinutes(STALE_MINUTES)));
+            List<DeviceCommandDO> stale = TenantUtils.executeIgnore(
+                    () -> deviceCommandMapper.selectStaleAcquired(now.minusMinutes(STALE_MINUTES)));
+            int failed = 0;
+            for (DeviceCommandDO command : stale) {
+                TenantUtils.execute(command.getTenantId(), () -> deviceCommandService.fail(command.getId(),
+                        ResultVerdict.failed(ErrorTypeEnum.TRANSPORT.getType(), false, "调用中断，未拿到结果")));
+                failed++;
+            }
             if (timedOut + failed > 0) {
                 log.info("[sweep][超时 {} 条，中断 {} 条]", timedOut, failed);
             }

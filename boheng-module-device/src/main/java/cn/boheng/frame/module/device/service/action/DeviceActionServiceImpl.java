@@ -171,6 +171,7 @@ public class DeviceActionServiceImpl implements DeviceActionService {
         }
         reqVO.setCodecCode(StrUtil.trimToNull(reqVO.getCodecCode()));
         reqVO.setResultMode(StrUtil.blankToDefault(reqVO.getResultMode(), ResultModeEnum.SYNC_RETURN.getMode()));
+        rejectUnimplementedPoll(reqVO.getResultMode(), reqVO.getActionCode());
         if (StrUtil.isBlank(reqVO.getRequestPath())) {
             reqVO.setRequestPath(null);
             return;
@@ -180,6 +181,19 @@ public class DeviceActionServiceImpl implements DeviceActionService {
             path = "/" + path;
         }
         reqVO.setRequestPath(path);
+    }
+
+    /**
+     * 真机轮询还没实现。保存和真实下发都拒绝 POLL，避免把「已受理」当成「已完成」。
+     * 仿真设备的轮询走仿真配置，不经过动作上的这个结果方式。
+     *
+     * @param resultMode 动作结果方式
+     * @param actionCode 动作编码，写进错误提示
+     */
+    public static void rejectUnimplementedPoll(String resultMode, String actionCode) {
+        if (ResultModeEnum.POLL.getMode().equals(resultMode)) {
+            throw exception(DEVICE_ACTION_POLL_UNSUPPORTED, StrUtil.blankToDefault(actionCode, "未命名"));
+        }
     }
 
 }

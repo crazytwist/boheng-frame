@@ -115,11 +115,31 @@ public final class FlowConstants {
     public static final long NO_TIMEOUT_MS = -1L;
 
     /**
+     * 回报兜底默认值 30 分钟。设备下发成功后等它回报结果。
+     *
+     * <p>与 {@link #DEFAULT_TIMEOUT_MS} 差一个量级，这不是随手定的数：
+     * 执行超时管的是「一次 HTTP 往返」，回报超时管的是「设备真的把活干完」。
+     * 细胞培养箱、液相梯度、流式跑管都可能几十分钟，用 5 分钟会把正常在跑的活误杀，
+     * 而误杀的代价是「流程判失败、设备还在跑」，比等久一点贵得多。</p>
+     */
+    public static final long DEFAULT_AWAIT_TIMEOUT_MS = 1_800_000L;
+
+    /** 回报兜底上限 24 小时。和 {@link #MAX_TIMEOUT_MS} 同口径，再长就不该靠等待收口了 */
+    public static final long MAX_AWAIT_TIMEOUT_MS = 86_400_000L;
+
+    /**
      * 默认输入/固定参数 JSON 里的参数注释保留键。
      * 形如 {"speed":3000,"__comments__":{"speed":"转速(rpm)"}}，
      * 只是给人看的说明，解析参数时会剥掉，不会混进执行入参。
      */
     public static final String PARAM_COMMENTS_KEY = "__comments__";
+
+    /**
+     * 启动入参里的样本编号约定键。有值就落一条 flow_execution_sample（role=INPUT），
+     * 让「这个样本跑过哪些流程」可索引——否则样本只活在 input_params 的 JSON 文本里。
+     * 本期只认单样本；多输入与产出样本留到扇出落地时再扩。
+     */
+    public static final String PARAM_SAMPLE_ID = "sampleId";
 
     /**
      * 毫秒超时换算成秒给表单/列表展示。null 原样返回，负数（永不超时）返回 -1
