@@ -14,7 +14,9 @@
 --      外部网关（伯珩 iot-gateway 等）只作为「可选适配器模块」接入，主模块零依赖。
 --   3. 三种调用方式 = 同一个命令的两个正交维度（不是三个接口）:
 --        dispatch_mode（SYNC/ASYNC 下发方式）× result_mode（SYNC_RETURN/CALLBACK/POLL 回收方式）
---      三态共用 device_command 一张表、一个状态机、一套占用锁。
+--      三态共用 device_command 一张表、一个状态机，**不做进程内占用锁**：
+--      并发收口靠 updateIfStatus 条件更新（CAS），抢不到即视为已被其他线程结算。
+--      「排队 / 忙闲 / 设备占用」不属于本域，由资源调度侧负责。
 --   4. ★ status 与 waiting_for 正交：status 只表达「走到哪一步」（设备侧事实），
 --      waiting_for 表达「在等什么」（当前写入 DEVICE_CALLBACK/POLL_TICK；SLOT_AVAILABLE/MANUAL_APPROVE/EXTERNAL_EVENT 预留）。
 --      严禁把「等审批」「等定时」混进 status。
@@ -80,6 +82,8 @@ CREATE TABLE `device_info` (
     `token_ttl_sec`       int          NULL COMMENT 'token 缓存秒数，到期后重新登录',
     `mqtt_topic_prefix`   varchar(128) NULL COMMENT 'MQTT 主题前缀(如 device/{code}/)，直连 MQTT 时使用',
     `callback_enabled`    bit(1)       NOT NULL DEFAULT b'0' COMMENT '仪器能否主动推送结果(决定 result_mode 用 CALLBACK 还是 POLL)',
+    `poll_enabled`        bit(1)       NOT NULL DEFAULT b'0' COMMENT '是否支持平台轮询查询任务状态',
+    `status_query_enabled` bit(1)      NOT NULL DEFAULT b'0' COMMENT '是否提供可用于轮询的状态查询动作',
     `callback_url`        varchar(512) NULL COMMENT '设备回调平台用的地址。空则用平台默认地址；可写 ${commandNo}、${callbackToken}、${deviceCode} 占位符',
     `callback_timeout_sec` int         NULL COMMENT '默认等回调的秒数(1-600)。动作上没填时用它，都没填按 300',
     `poll_interval_sec`   int          NULL COMMENT '默认轮询间隔(秒)，POLL 方式与遥测批量刷新共用',
@@ -136,12 +140,16 @@ CREATE TABLE `device_action` (
     `http_method`          varchar(16)   NULL COMMENT 'HTTP 方法: GET/POST/PUT/PATCH/DELETE。与台账 endpoint_url 拼接时使用；非 HTTP 接入可空',
     `body_format`          varchar(16)   NULL COMMENT '请求报文格式: JSON/FORM 表单/TEXT 纯文本/XML',
     `request_path`         varchar(255)  NULL COMMENT '接口相对路径(如 /api/read)。主机在 device_info.endpoint_url，动作按设备类型共用，不写完整地址',
+    `poll_path`            varchar(255)  NULL COMMENT '平台轮询查询接口相对路径(与 request_path 同主机；result_mode=POLL 时发这里查询进度/结果)',
     `request_template`     text          NULL COMMENT '请求报文模板(支持 ${param} 占位符；渲染结果即 device_command.payload_json，可复现)',
     `codec_code`           varchar(64)   NULL COMMENT '响应解析规则编码(device_codec.codec_code；调用成功后把响应解析成测量)',
+    `result_rule`          json          NULL COMMENT '响应判定规则: 成功判定字段路径与取值、错误分类字段、可重试性字段；未配置则按 HTTP 状态码与 result_mode 默认判定',
     `poll_done_expr`       varchar(255)  NULL COMMENT '轮询完成判定表达式(如 $.status == "DONE"；result_mode=POLL 时用)',
     `poll_max_times`       int           NULL COMMENT '最大轮询次数(超限判 TIMED_OUT；为空则走全局默认)',
     `result_mode`          varchar(16)   NOT NULL DEFAULT 'SYNC_RETURN' COMMENT '结果怎么拿: SYNC_RETURN 直接看响应/CALLBACK 等设备回调',
     `callback_timeout_sec` int           NULL COMMENT '等回调的秒数(1-600)；为空用设备台账上的默认值',
+    `correlate_path`       varchar(128)  NULL COMMENT '固定地址回调的关联键路径(如 $.reqCode)；为空表示只支持带 commandNo 的回调地址',
+    `poll_timeout_sec`     int           NULL COMMENT '平台轮询最大等待时间(秒)；超时判 TIMED_OUT，与 poll_max_times 先到者生效',
     `status`               tinyint       NOT NULL DEFAULT 0 COMMENT '启用状态: 0 启用/1 停用',
     -- 框架字段 ----------------------------------------------------------------
     `creator`              varchar(64)   NULL DEFAULT '' COMMENT '创建者',
@@ -273,16 +281,20 @@ CREATE TABLE `device_command` (
     `step_total`        int           NULL COMMENT '总步骤数(预留)',
     `eta_sec`           int           NULL COMMENT '预计剩余时间(秒)(预留)',
     -- 参数与报文（快照 + 渲染后 payload，可复现）-------------------------------
+    `params_source`     json          NULL COMMENT '参数取值来源: {参数名: INPUT 流程传入/SCHEMA_DEFAULT 契约默认}',
     `params_json`       json          NULL COMMENT '参数快照(下发那一刻的参数，含默认值展开)',
     `payload_json`      json          NULL COMMENT '渲染后 payload(驱动真正发出去的报文，可复现)',
     `request_json`      json          NULL COMMENT '请求原文(排障生命线)',
     `response_json`     json          NULL COMMENT '响应原文(排障生命线)',
     `error_msg`         varchar(1024) NULL COMMENT '错误信息(失败/超时时写仪器原文)',
+    `error_type`        varchar(32)   NULL COMMENT '失败分类: TRANSPORT 传输/DEVICE_REJECTED 设备拒绝/BUSINESS 业务/TIMEOUT 超时；未配置 result_rule 时按默认分类',
+    `retryable`         bit(1)        NULL COMMENT '设备声明的可重试性: 1 可重试/0 不可重试；NULL 表示未声明，由流程按默认处理',
     `recovery_action`   varchar(512)  NULL COMMENT '失败时的可操作恢复动作(预留：如 重试/检查耗材/联系工程师)',
     -- 结果引用（L0 原始数据）--------------------------------------------------
     `codec_code`        varchar(64)   NULL COMMENT '响应解析规则编码(device_codec.codec_code；为空则原始响应直接入 L0，不解析)',
     `data_raw_id`       bigint        NULL COMMENT '关联 L0 原始数据编号(device_data_raw.id)',
     -- 回调安全 --------------------------------------------------------------------
+    `correlate_value`   varchar(128)  NULL COMMENT '固定地址回调的关联键值(取自发出报文里 correlate_path 指向的字段)；用于无 commandNo 的回调认领',
     `callback_token_hash` varchar(64) NULL COMMENT '★回调令牌 SHA-256 摘要(result_mode=CALLBACK 时必填)；**禁止存明文**；没有它任何人 POST 就能灌伪造测量数据',
     -- 追溯与操作 --------------------------------------------------------------
     `operator`          varchar(64)   NULL COMMENT '操作人(手工=登录用户；调度/设备=system 或设备编码)',
@@ -462,9 +474,9 @@ CREATE TABLE `device_simulate_profile` (
 -- =============================================================================
 -- 附：配套 DDL 变更（对既有表，需与 WMS TODO G 区联动；本期一并列出，单独脚本执行）
 -- =============================================================================
--- G1. wms_container_type 加 device_labware_name（容器类型 → 仪器板型名对照）
---     ALTER TABLE `wms_container_type` ADD COLUMN `device_labware_name` varchar(128) NULL
---         COMMENT '仪器板型名(如 Tecan i-control 板型映射点；上机前校验用)' AFTER `position_naming`;
+-- G1. wms_container_type.device_labware_name（容器类型 → 仪器板型名对照）
+--     ✅ 已落到 wms-final.sql：ContainerTypeDO.deviceLabwareName + ContainerType{Save,Resp}VO。
+--        本域不再单独 ALTER；上机前按板型校验（与 G2 的「删设备前校验槽位」同类）仍待实现。
 -- G2. wms_slot_info.device_code 升级为强引用 + 删除校验（DEVICE_HAS_SLOTS）
 --     错误码段位：设备域 1-004-000-000（infra 1-001 / system 1-002 / wms 1-003 已占）
 --     ⚠️ 与 deleteZone 留悬空 zone_code 是同一个坑，删除设备前必须校验无关联槽位。
