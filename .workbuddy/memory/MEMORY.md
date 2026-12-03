@@ -86,3 +86,30 @@
 - **Docker Hub 不可达**，但已缓存 eclipse-temurin:17-jre / nginx:1.27-alpine → 发布用 `./deploy.sh --remote-build`
 - deploy.sh 端口坑已修：远端必须 `set -a; . ./.env` 后 up，不能再传 `PORT_*` 默认值（会把 80 变 28081）
 - 重建 mysql 后必须 `docker restart boheng.server`（连接池失效 → 登录 500），已写进脚本
+
+## 节点完成语义（2026-11 起，flow 域）
+- ★ **事件是事实（0..N，只增）／信号是结论（0..1，唯一）**；旧 `signal_id="devicecommand_"+commandId` 只存一条是「多次回调丢失」根因
+- `flow_step_event`（事实，eventKey 幂等）× `flow_step_signal`（结论，signal_id 幂等）；判定一律读事件表，`flow_step_execution.received_count` 只是展示缓存
+- 两个正交契约：`CompletionSpec`（何时算完，六种判据）× `FanoutSpec`（派生几个，三模式）
+- `CompletionContext` 只给事件+配置，**物理上拿不到 Mapper/Bean**（C3 可重放）；判据必须是纯函数
+- 逐字段含义与必要性：`doc/18-字段核实清单.md`；设计：`doc/17`
+- ★ hutool `JSONUtil.parse("<a>x</a>")` **不抛异常**，不能用 try/catch 判 JSON；先看首字符 `{` `[`
+- ★ json 列（`flow_step_signal.payload`、`flow_step_event.payload`）塞纯文本会被 MySQL 拒（3140），落库前统一包 `{"raw":...}`
+- 跨模块广播：`DeviceCommandCompletedEvent`（终态）/ `DeviceCommandProgressEvent`（非终态），
+  回调线程无租户头，发布前必须 `TenantUtils.execute(tenantId, ...)`
+
+### 回调节点形态（ADR-04，2026-12-01 定稿）
+- ★ **单节点，不拆**；`SPLIT` 只给扇出（一机多结果 / 多条独立结论）。决策：`doc/architecture/04-ADR-回调节点形态.md`
+- ★ **三种超时不是一个量级**：受理（秒，设备域 `ctx.getTimeoutMs()`）/ 执行（分钟，设备协议 `callback_timeout_sec`）/ **回报（分钟～小时，流程兜底）**。塞进一个字段必然「太短误杀、太长挂死」
+- 回报兜底取值：`StepTypeDescriptor.awaitTimeoutMs(config)`，`0`=未声明（退回节点超时）、`<0`=显式不设兜底；`device.command` 默认 30 分钟，`DeviceCommandConfig.awaitTimeoutSec` 可覆盖
+- ★ **流程侧不存在「已下发未受理」停留态**：`DeviceHttpService.invoke` 的 HTTP 是同步的，失败会 rethrow → `send()` 返回 `success=false` → 流程走 `failed` 而非 `waiting`。所以 `flow_step_execution.phase` / `dispatched_at` / `dispatch_count` / `await_count` **确认不加**（无写入方，死列）
+- ★ 超时收口一律 `retryable=false`，**绝不重发**（设备已受理，重发=物理动作执行两次）；Sweeper 对设备命令**只查不发**
+- ★ 别用 `StepTypeDescriptor.retryable()` 封重复下发：它是**类型级**开关，`FlowExecutionEngine:544` 短路会连「HTTP 没连上」的安全重试一起禁掉。要**结果级** `StepOutcome.failed(msg, retryable)`
+
+### 流程域易错点（2026-12-02 修复记录）
+- ★ 收尾判成败**只看每节点最新尝试**（`hasFailedNode` → `latestByNode`）：重试不删旧行，全表 `any(DEAD||FAILED)` 会让「重试成功」判失败。但 `allTerminal` 仍要扫全表，两者不能混
+- ★ **找等待行一律用 `selectWaitingByNode(exe, node)`**，禁止 `selectLatestAttempt(exe, node, 0)`：循环体 iterationNo≠0，写死 0 从第 2 轮起收不到信号
+- ★ **信号编号必须带 iterationNo**：`signalKey(prefix, exe, node, iter, attempt)`。循环每轮 attempt 回到 1，只带 attempt 会与第 1 轮撞号 → 被当重复信号丢掉
+- ★ 控制类白名单 `isControlType` 必须与 `role()==CONTROL` 对齐；带出口的类型（route/validate）用 `isBranchType`，`type_config.branches` 必须同步落 `flow_node.branches` 列否则出口是死的
+- ★ `BranchResolver` 空出口 ≠ 无分支可裁，而是「全部下游不可达」：只判空会退化成停在 PENDING 永远等，要按 `graph.dependents` 真裁
+- ⚠️ **F3 子流程竞态仍未修**：`driveSubflow` 先 start 后置 WAITING + `allTerminal` 对已建出的子执行求值，两个竞态叠加，修法见 TODO A-16

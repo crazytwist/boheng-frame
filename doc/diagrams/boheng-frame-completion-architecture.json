@@ -1,0 +1,338 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "节点完成语义运行时架构",
+    "subtitle": "两个正交契约 · 事件是事实，信号是结论",
+    "locale": "zh-CN",
+    "output": "boheng-frame-completion-architecture.html",
+    "quality_profile": "showcase",
+    "visual_preset": "blueprint",
+    "feedback_links": false,
+    "viewBox": [
+      1080,
+      620
+    ]
+  },
+  "components": [
+    {
+      "id": "designer",
+      "type": "frontend",
+      "label": "设计器 · 复合节点",
+      "sublabel": "拖一个，展开两个",
+      "pos": [
+        80,
+        50
+      ],
+      "size": [
+        220,
+        54
+      ],
+      "emphasis": true
+    },
+    {
+      "id": "comp-spec",
+      "type": "backend",
+      "label": "CompletionSpec",
+      "sublabel": "trigger + rule + await",
+      "tag": "完成契约",
+      "pos": [
+        80,
+        150
+      ],
+      "size": [
+        240,
+        56
+      ]
+    },
+    {
+      "id": "fan-spec",
+      "type": "backend",
+      "label": "FanoutSpec",
+      "sublabel": "STATIC / STREAMING / DETACHED",
+      "tag": "扇出契约",
+      "pos": [
+        380,
+        150
+      ],
+      "size": [
+        250,
+        56
+      ]
+    },
+    {
+      "id": "inbox",
+      "type": "backend",
+      "label": "EventInbox",
+      "sublabel": "幂等落事件",
+      "pos": [
+        80,
+        260
+      ],
+      "size": [
+        160,
+        54
+      ]
+    },
+    {
+      "id": "evaluator",
+      "type": "backend",
+      "label": "Evaluator",
+      "sublabel": "六种判据 + Bean",
+      "pos": [
+        270,
+        260
+      ],
+      "size": [
+        180,
+        56
+      ],
+      "emphasis": true
+    },
+    {
+      "id": "planner",
+      "type": "backend",
+      "label": "FanoutPlanner",
+      "sublabel": "计划 / 单事件",
+      "pos": [
+        480,
+        260
+      ],
+      "size": [
+        170,
+        56
+      ]
+    },
+    {
+      "id": "signal",
+      "type": "messagebus",
+      "label": "Signal",
+      "sublabel": "唯一结算",
+      "pos": [
+        680,
+        260
+      ],
+      "size": [
+        160,
+        54
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "Flow 引擎",
+      "sublabel": "settle + advance",
+      "pos": [
+        80,
+        370
+      ],
+      "size": [
+        180,
+        54
+      ]
+    },
+    {
+      "id": "device",
+      "type": "external",
+      "label": "设备域",
+      "sublabel": "只发事实，不判完成",
+      "pos": [
+        320,
+        370
+      ],
+      "size": [
+        200,
+        54
+      ]
+    },
+    {
+      "id": "child",
+      "type": "external",
+      "label": "子执行 × N",
+      "sublabel": "parent_group_index",
+      "pos": [
+        560,
+        370
+      ],
+      "size": [
+        180,
+        54
+      ]
+    },
+    {
+      "id": "ev-t",
+      "type": "database",
+      "label": "flow_step_event",
+      "sublabel": "只增 · 幂等键",
+      "pos": [
+        80,
+        480
+      ],
+      "size": [
+        200,
+        50
+      ]
+    },
+    {
+      "id": "sig-t",
+      "type": "database",
+      "label": "flow_step_signal",
+      "sublabel": "唯一 · 带判据",
+      "pos": [
+        310,
+        480
+      ],
+      "size": [
+        200,
+        50
+      ]
+    },
+    {
+      "id": "exec-t",
+      "type": "database",
+      "label": "flow_step_execution",
+      "sublabel": "phase + 计数",
+      "pos": [
+        540,
+        480
+      ],
+      "size": [
+        200,
+        50
+      ]
+    },
+    {
+      "id": "link-t",
+      "type": "database",
+      "label": "flow_execution_sample",
+      "sublabel": "INPUT / OUTPUT",
+      "tag": "缺表",
+      "pos": [
+        770,
+        480
+      ],
+      "size": [
+        200,
+        50
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "运行层",
+      "wraps": [
+        "inbox",
+        "evaluator",
+        "planner",
+        "signal"
+      ],
+      "pad": 14
+    },
+    {
+      "kind": "region",
+      "label": "事实层",
+      "wraps": [
+        "ev-t",
+        "sig-t",
+        "exec-t",
+        "link-t"
+      ],
+      "pad": 14
+    }
+  ],
+  "connections": [
+    {
+      "id": "c-declare",
+      "from": "designer",
+      "to": "comp-spec",
+      "label": "声明",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "c-events",
+      "from": "inbox",
+      "to": "evaluator",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "c-spec",
+      "from": "comp-spec",
+      "to": "evaluator",
+      "label": "spec",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "c-verdict",
+      "from": "evaluator",
+      "to": "signal",
+      "label": "COMPLETE",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "c-settle",
+      "from": "signal",
+      "to": "engine",
+      "label": "settle"
+    },
+    {
+      "id": "c-spawn",
+      "from": "planner",
+      "to": "child",
+      "label": "spawn",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "c-callback",
+      "from": "device",
+      "to": "inbox",
+      "label": "回调",
+      "fromSide": "top",
+      "toSide": "bottom"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "为什么先把事件与信号分开",
+      "items": [
+        "现在 signal_id = devicecommand_ + commandId，一条命令只存得下一条回调",
+        "第二条起被 selectBySignalId 挡掉，中间批次直接消失",
+        "事件是事实（0..N，只增），信号是结论（0..1，唯一）"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "自洽的四条约束",
+      "items": [
+        "单调：新事件只能增加完成度",
+        "幂等：同 event_key 重复到达不改变计数",
+        "可重放：给定事件集合，判定唯一确定",
+        "可解释：结算必须写出 received / expected / missing"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Bean 能兜什么底",
+      "items": [
+        "能：判据本身复杂（96 孔有效性、多条件组合）",
+        "不能：发命令、查库、读时钟、改状态",
+        "强制：CompletionContext 只给事件与配置，拿不到任何 Bean"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "扇出三模式",
+      "items": [
+        "STATIC：计划一次算完，等全部子执行",
+        "STREAMING：每事件派生一个，按 COUNT 等齐",
+        "DETACHED：派生平级执行，父不等，靠 execution_sample 关联"
+      ]
+    }
+  ]
+}

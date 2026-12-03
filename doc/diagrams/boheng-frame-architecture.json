@@ -1,0 +1,529 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "boheng-frame 集成架构",
+    "subtitle": "五纵向域 + 两横向层 · 对照代码基线 8f53a5e",
+    "locale": "zh-CN",
+    "output": "boheng-frame-architecture.html",
+    "quality_profile": "showcase",
+    "visual_preset": "blueprint",
+    "feedback_links": false,
+    "viewBox": [
+      1180,
+      800
+    ]
+  },
+  "components": [
+    {
+      "id": "lims",
+      "type": "external",
+      "label": "LIMS / MES",
+      "sublabel": "业务单号来源",
+      "tag": "未对接",
+      "pos": [
+        80,
+        50
+      ],
+      "size": [
+        180,
+        54
+      ]
+    },
+    {
+      "id": "agv",
+      "type": "external",
+      "label": "AGV / 仪器",
+      "sublabel": "厂商 HTTP 协议",
+      "tag": "已接入",
+      "pos": [
+        300,
+        50
+      ],
+      "size": [
+        180,
+        54
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Web / 移动端",
+      "sublabel": "Vue3 + Element Plus",
+      "tag": "12 个业务菜单",
+      "pos": [
+        920,
+        50
+      ],
+      "size": [
+        180,
+        54
+      ]
+    },
+    {
+      "id": "admin-api",
+      "type": "backend",
+      "label": "/admin-api",
+      "sublabel": "管理端",
+      "pos": [
+        80,
+        150
+      ],
+      "size": [
+        160,
+        48
+      ]
+    },
+    {
+      "id": "app-api",
+      "type": "backend",
+      "label": "/app-api",
+      "sublabel": "设备与移动",
+      "pos": [
+        270,
+        150
+      ],
+      "size": [
+        160,
+        48
+      ]
+    },
+    {
+      "id": "callback",
+      "type": "backend",
+      "label": "/api/callback",
+      "sublabel": "厂商回调",
+      "tag": "路由缺陷",
+      "pos": [
+        460,
+        150
+      ],
+      "size": [
+        160,
+        48
+      ]
+    },
+    {
+      "id": "open-api",
+      "type": "backend",
+      "label": "/open-api/v1",
+      "sublabel": "集成契约",
+      "tag": "未建",
+      "pos": [
+        650,
+        150
+      ],
+      "size": [
+        160,
+        48
+      ]
+    },
+    {
+      "id": "correlate",
+      "type": "backend",
+      "label": "任务关联层",
+      "sublabel": "外部单号 ↔ 执行实例",
+      "tag": "未建",
+      "pos": [
+        80,
+        250
+      ],
+      "size": [
+        250,
+        64
+      ]
+    },
+    {
+      "id": "timeauth",
+      "type": "backend",
+      "label": "时间权威",
+      "sublabel": "设备时间 + 时钟偏移",
+      "tag": "缺字段",
+      "pos": [
+        360,
+        250
+      ],
+      "size": [
+        250,
+        64
+      ]
+    },
+    {
+      "id": "audit",
+      "type": "security",
+      "label": "身份与合规",
+      "sublabel": "审计 / 签名 / 留存",
+      "tag": "未建",
+      "pos": [
+        640,
+        250
+      ],
+      "size": [
+        250,
+        64
+      ]
+    },
+    {
+      "id": "flow",
+      "type": "backend",
+      "label": "实验执行",
+      "sublabel": "boheng-module-flow",
+      "tag": "已落地",
+      "pos": [
+        80,
+        360
+      ],
+      "size": [
+        180,
+        80
+      ],
+      "emphasis": true
+    },
+    {
+      "id": "transport",
+      "type": "backend",
+      "label": "资源与运输",
+      "sublabel": "boheng-module-transport",
+      "tag": "直连 flow · 待评审",
+      "pos": [
+        285,
+        360
+      ],
+      "size": [
+        180,
+        80
+      ]
+    },
+    {
+      "id": "device",
+      "type": "backend",
+      "label": "设备",
+      "sublabel": "boheng-module-device",
+      "tag": "已落地",
+      "pos": [
+        490,
+        360
+      ],
+      "size": [
+        180,
+        80
+      ]
+    },
+    {
+      "id": "wms",
+      "type": "backend",
+      "label": "样本与物料",
+      "sublabel": "boheng-module-wms",
+      "tag": "已落地",
+      "pos": [
+        695,
+        360
+      ],
+      "size": [
+        180,
+        80
+      ]
+    },
+    {
+      "id": "data",
+      "type": "database",
+      "label": "数据与结果",
+      "sublabel": "L0 → L1 → L2",
+      "tag": "部分",
+      "pos": [
+        900,
+        360
+      ],
+      "size": [
+        180,
+        80
+      ]
+    },
+    {
+      "id": "wms-api",
+      "type": "messagebus",
+      "label": "wms-api",
+      "sublabel": "Sample / Material",
+      "pos": [
+        320,
+        490
+      ],
+      "size": [
+        180,
+        46
+      ]
+    },
+    {
+      "id": "device-api",
+      "type": "messagebus",
+      "label": "device-api",
+      "sublabel": "Command / Event",
+      "pos": [
+        540,
+        490
+      ],
+      "size": [
+        180,
+        46
+      ]
+    },
+    {
+      "id": "flow-api",
+      "type": "messagebus",
+      "label": "flow-api",
+      "sublabel": "缺失",
+      "tag": "未建",
+      "pos": [
+        760,
+        490
+      ],
+      "size": [
+        180,
+        46
+      ]
+    },
+    {
+      "id": "framework",
+      "type": "backend",
+      "label": "framework",
+      "sublabel": "租户 / 权限 / 字典",
+      "pos": [
+        80,
+        590
+      ],
+      "size": [
+        180,
+        54
+      ]
+    },
+    {
+      "id": "system",
+      "type": "backend",
+      "label": "system",
+      "sublabel": "用户 / 菜单 / 通知",
+      "pos": [
+        280,
+        590
+      ],
+      "size": [
+        180,
+        54
+      ]
+    },
+    {
+      "id": "infra",
+      "type": "backend",
+      "label": "infra",
+      "sublabel": "文件 / 定时任务",
+      "pos": [
+        480,
+        590
+      ],
+      "size": [
+        180,
+        54
+      ]
+    },
+    {
+      "id": "server",
+      "type": "backend",
+      "label": "boheng-server",
+      "sublabel": "单 JVM 装配",
+      "pos": [
+        680,
+        590
+      ],
+      "size": [
+        180,
+        54
+      ]
+    },
+    {
+      "id": "mysql",
+      "type": "database",
+      "label": "MySQL",
+      "sublabel": "约 108 张表",
+      "pos": [
+        80,
+        690
+      ],
+      "size": [
+        180,
+        54
+      ]
+    },
+    {
+      "id": "redis",
+      "type": "database",
+      "label": "Redis",
+      "sublabel": "缓存 / 分布式锁",
+      "pos": [
+        280,
+        690
+      ],
+      "size": [
+        180,
+        54
+      ]
+    },
+    {
+      "id": "storage",
+      "type": "database",
+      "label": "文件存储",
+      "sublabel": "原始数据与证据",
+      "pos": [
+        480,
+        690
+      ],
+      "size": [
+        180,
+        54
+      ]
+    },
+    {
+      "id": "loki",
+      "type": "database",
+      "label": "Loki + Grafana",
+      "sublabel": "日志检索",
+      "pos": [
+        680,
+        690
+      ],
+      "size": [
+        180,
+        54
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "接入通道",
+      "wraps": [
+        "admin-api",
+        "app-api",
+        "callback",
+        "open-api"
+      ],
+      "pad": 16
+    },
+    {
+      "kind": "region",
+      "label": "横向支撑层 · 全部未建设",
+      "wraps": [
+        "correlate",
+        "timeauth",
+        "audit"
+      ],
+      "pad": 14
+    },
+    {
+      "kind": "region",
+      "label": "纵向能力域",
+      "wraps": [
+        "flow",
+        "transport",
+        "device",
+        "wms",
+        "data"
+      ],
+      "pad": 14
+    },
+    {
+      "kind": "region",
+      "label": "契约层",
+      "wraps": [
+        "wms-api",
+        "device-api",
+        "flow-api"
+      ],
+      "pad": 14
+    },
+    {
+      "kind": "region",
+      "label": "平台基座",
+      "wraps": [
+        "framework",
+        "system",
+        "infra",
+        "server"
+      ],
+      "pad": 14
+    }
+  ],
+  "connections": [
+    {
+      "id": "lims-to-correlate",
+      "from": "lims",
+      "to": "correlate",
+      "label": "外部单号",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "agv-to-callback",
+      "from": "agv",
+      "to": "callback",
+      "label": "结果回调",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "flow-to-wms-api",
+      "from": "flow",
+      "to": "wms-api",
+      "label": "样本 / 物料契约",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "flow-to-device-api",
+      "from": "flow",
+      "to": "device-api",
+      "label": "命令契约",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "已落地的三域",
+      "items": [
+        "flow：三层定义 + 12 种节点 + 运行五表引擎",
+        "device：11 张表，含同键回放与模拟器",
+        "wms：8 张自研表，八态 / 六态 / 谱系 / 只增流水",
+        "共 150 个端点、34 个测试类"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "半成品",
+      "items": [
+        "transport：11 张表 + 6 个 Flow 动作，仅 1 个端点",
+        "无前端页面、无菜单 SQL、0 个测试",
+        "方案文档仍标「待评审」",
+        "数据域：L1/L2 有，缺设备时间与 schema 版本"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "横向四缺",
+      "items": [
+        "关联 / 时间 / 审计 / 签名：全库 grep 零命中",
+        "每新增一张业务表都要补一次，越晚越贵",
+        "后果：能跑，但不能接 LIMS、不能过审"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "唯一契约破口",
+      "items": [
+        "无 flow-api 模块",
+        "transport 6 处 import FlowBeanAction 实现类",
+        "补契约约 1 人日，不补则每加一域复制一次"
+      ]
+    }
+  ]
+}

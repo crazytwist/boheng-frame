@@ -87,3 +87,9 @@ deploy/boheng/.env.daxing
 .archify/
 .ppt-build/
 /output/
+
+######################################################################
+# 本地工具与数据库备份（大体积/含业务数据，不入库）
+
+.workbuddy/tools/archify/
+.workbuddy/backup/

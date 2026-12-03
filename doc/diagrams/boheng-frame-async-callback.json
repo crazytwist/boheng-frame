@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "异步回调节点：发送与等待的两段",
+    "subtitle": "对外一个节点，对内两个阶段 · 超时只查不重发",
+    "locale": "zh-CN",
+    "output": "boheng-frame-async-callback.html",
+    "quality_profile": "showcase",
+    "visual_preset": "signal-flow",
+    "feedback_links": false,
+    "viewBox": [
+      1060,
+      800
+    ],
+    "column_fit": "spread"
+  },
+  "participants": [
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "Flow 引擎",
+      "sublabel": "flow_execution"
+    },
+    {
+      "id": "dispatcher",
+      "type": "backend",
+      "label": "信号分发器",
+      "sublabel": "FlowSignalDispatcher"
+    },
+    {
+      "id": "device",
+      "type": "backend",
+      "label": "设备域",
+      "sublabel": "device-api"
+    },
+    {
+      "id": "instrument",
+      "type": "external",
+      "label": "仪器 / AGV",
+      "sublabel": "厂商协议"
+    }
+  ],
+  "segments": [
+    {
+      "from": 200,
+      "to": 420,
+      "label": "DISPATCH 发送 · 可重试"
+    },
+    {
+      "from": 470,
+      "to": 665,
+      "label": "AWAIT 等待 · 不重发"
+    }
+  ],
+  "messages": [
+    {
+      "id": "m1",
+      "from": "engine",
+      "to": "device",
+      "y": 220,
+      "label": "send(动作, sourceRef = 执行+节点+轮次+尝试)",
+      "variant": "emphasis",
+      "note": "参数快照落库，同键提交回放"
+    },
+    {
+      "id": "m2",
+      "from": "device",
+      "to": "instrument",
+      "y": 280,
+      "label": "下发协议报文"
+    },
+    {
+      "id": "m3",
+      "from": "instrument",
+      "to": "device",
+      "y": 340,
+      "label": "已受理（受理应答 ≠ 执行完成）",
+      "variant": "return"
+    },
+    {
+      "id": "m4",
+      "from": "device",
+      "to": "engine",
+      "y": 400,
+      "label": "commandId + WAITING",
+      "variant": "return",
+      "note": "节点行置 WAITING，waitRef = commandId"
+    },
+    {
+      "id": "m5",
+      "from": "engine",
+      "to": "dispatcher",
+      "y": 490,
+      "label": "登记等待 + await_deadline",
+      "note": "当前缺失：DEVICE_COMMAND_CALLBACK 无 deadline"
+    },
+    {
+      "id": "m6",
+      "from": "instrument",
+      "to": "dispatcher",
+      "y": 545,
+      "label": "结果回调（可能早于第 5 步）",
+      "variant": "dashed",
+      "note": "早到 = 查不到 WAITING 行 → 必须落收件箱，否则丢信号"
+    },
+    {
+      "id": "m7",
+      "from": "dispatcher",
+      "to": "engine",
+      "y": 600,
+      "label": "settle(node, result)",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m8",
+      "from": "engine",
+      "to": "device",
+      "y": 655,
+      "label": "超时：只查原命令，不重发",
+      "variant": "security",
+      "note": "查无 / UNKNOWN → 转人工，禁止再次下发物理动作"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "engine",
+      "from": 210,
+      "to": 670
+    },
+    {
+      "participant": "dispatcher",
+      "from": 480,
+      "to": 610
+    },
+    {
+      "participant": "device",
+      "from": 210,
+      "to": 415
+    },
+    {
+      "participant": "instrument",
+      "from": 270,
+      "to": 555
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "为什么一个节点必须分两段",
+      "items": [
+        "一个 attempt 只能有一个重试含义。合一后「等待超时」只能选重发或失败，两者都错",
+        "三个时间窗量级不同：受理秒级 / 执行分钟级 / 等待兜底小时级，一个 timeoutMs 装不下",
+        "回调可能早于节点进入 WAITING，合一必须有收件箱才不丢信号",
+        "审计要答「何时下发、何时受理、何时完成」三个时刻，合一只有两个时间戳"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "什么时候才真的拆成两个节点",
+      "items": [
+        "等待不由本次发送触发（外部独立推进、多次事件、人工介入）",
+        "需要「先发出去、继续跑别的、最后再来收」的并行编排",
+        "需要中途独立取消 await 而保留已发出的命令",
+        "典型：device.task 队列、external.callback、人工审核"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "不建议拆的情况",
+      "items": [
+        "同步命令：send 返回即结果，await 无事可等，纯噪音",
+        "秒级往返、单事件、结果单一",
+        "节点数翻倍会让业务人员漏配 await，且执行表行数翻倍"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "落地四处改动",
+      "items": [
+        "flow_step_execution 加 phase / dispatched_at / await_deadline",
+        "StepTypeDescriptor 加 awaitTimeout 与 redispatchPolicy，device.command 固定 NEVER",
+        "结算入口按 commandId 优先、节点+轮次次之定位（device.task 现在写死 iterationNo=0）",
+        "信号早到落收件箱 RECEIVED，节点进入等待时消费"
+      ]
+    }
+  ]
+}

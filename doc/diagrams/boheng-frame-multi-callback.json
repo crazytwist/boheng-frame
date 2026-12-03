@@ -1,0 +1,153 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "一条命令回调多次：终态与判据",
+    "subtitle": "回调是事实，结算要判据 · 现状丢失中间批次",
+    "locale": "zh-CN",
+    "output": "boheng-frame-multi-callback.html",
+    "quality_profile": "showcase",
+    "visual_preset": "signal-flow",
+    "feedback_links": false
+  },
+  "mainPath": [
+    "waiting",
+    "callback",
+    "judge",
+    "succeeded"
+  ],
+  "states": [
+    {
+      "id": "waiting",
+      "type": "waiting",
+      "label": "等待回调",
+      "sublabel": "命令 WAITING",
+      "step": "01"
+    },
+    {
+      "id": "callback",
+      "type": "active",
+      "label": "收到回调",
+      "sublabel": "落 event，seq + 1",
+      "step": "02"
+    },
+    {
+      "id": "judge",
+      "type": "decision",
+      "label": "本条是否终态",
+      "sublabel": "deviceResultJudge",
+      "step": "03"
+    },
+    {
+      "id": "succeeded",
+      "type": "success",
+      "label": "节点结算",
+      "sublabel": "只结算一次",
+      "step": "04"
+    },
+    {
+      "id": "failed",
+      "type": "failure",
+      "label": "命令失败",
+      "sublabel": "错误类型 + 可否重试"
+    },
+    {
+      "id": "timeout",
+      "type": "failure",
+      "label": "等待超时",
+      "sublabel": "只查原命令，不重发"
+    },
+    {
+      "id": "lost",
+      "type": "neutral",
+      "label": "回调被丢弃",
+      "sublabel": "现状：非终态不落库",
+      "tag": "缺口"
+    }
+  ],
+  "transitions": [
+    {
+      "id": "t-enter",
+      "from": "waiting",
+      "to": "callback",
+      "label": "回调 #1"
+    },
+    {
+      "id": "t-read",
+      "from": "callback",
+      "to": "judge",
+      "label": "读报文"
+    },
+    {
+      "id": "t-ok",
+      "from": "judge",
+      "to": "succeeded",
+      "label": "是 · 成功"
+    },
+    {
+      "id": "t-fail",
+      "from": "judge",
+      "to": "failed",
+      "label": "是 · 失败"
+    },
+    {
+      "id": "t-again",
+      "from": "judge",
+      "to": "waiting",
+      "label": "否 → 等下一次",
+      "variant": "emphasis"
+    },
+    {
+      "id": "t-drop",
+      "from": "callback",
+      "to": "lost",
+      "label": "现状：非终态直接丢弃",
+      "variant": "dashed"
+    },
+    {
+      "id": "t-timeout",
+      "from": "waiting",
+      "to": "timeout",
+      "label": "超 await_deadline"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "现状会丢什么",
+      "items": [
+        "非终态回调只回 200，「已收到，任务尚未结束」，不写原始数据、不发事件",
+        "报文里没有中间态标志时，第一次回调就结算，后续回调 409",
+        "分批回报业务数据（96 孔分 5 批）只有第一批入库，其余静默丢失"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "三型先分清",
+      "items": [
+        "S1 进度型：终态唯一，中间只更新进度 → 单节点 + 进度事件",
+        "S2 聚合型：N 条各自一片，全部到齐才算完 → 完成判据 + 多次信号",
+        "S3 序列型：每条对应新物理动作 → loop 展开，不是等 3 次"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "完成判据归流程",
+      "items": [
+        "设备域只答「本条是不是终态」，流程域答「节点能不能结算」",
+        "TERMINAL / ALL_OF / COUNT / ANY_OF 四种判据，默认 TERMINAL 不动存量",
+        "计数未达判据时不结算，只累加 received_signal_count"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "四处落地",
+      "items": [
+        "新表 device_callback_event：command_id + seq + event_key + terminal，只增",
+        "signalId 改为 commandId + eventKey，允许同命令多行",
+        "step_execution 加 expected / received_signal_count",
+        "幂等键优先级：厂商 eventId > seq+body 哈希 > 时间窗去重"
+      ]
+    }
+  ]
+}

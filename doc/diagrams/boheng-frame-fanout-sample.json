@@ -1,0 +1,246 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "扇出后的样本与执行绑定",
+    "subtitle": "一台设备逐个产出 N 个样本 · 缺的是中间的关联层",
+    "locale": "zh-CN",
+    "output": "boheng-frame-fanout-sample.html",
+    "quality_profile": "showcase",
+    "visual_preset": "blueprint",
+    "feedback_links": false,
+    "viewBox": [
+      1080,
+      620
+    ]
+  },
+  "components": [
+    {
+      "id": "device",
+      "type": "external",
+      "label": "上游设备",
+      "sublabel": "逐个产出 4 个样本",
+      "tag": "回调 × 4",
+      "pos": [
+        60,
+        90
+      ],
+      "size": [
+        180,
+        64
+      ]
+    },
+    {
+      "id": "batch",
+      "type": "backend",
+      "label": "批次执行",
+      "sublabel": "flow_execution",
+      "tag": "父",
+      "pos": [
+        300,
+        90
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "emphasis": true
+    },
+    {
+      "id": "child-a",
+      "type": "backend",
+      "label": "样本执行 ①",
+      "sublabel": "flow_execution",
+      "pos": [
+        560,
+        60
+      ],
+      "size": [
+        170,
+        50
+      ]
+    },
+    {
+      "id": "child-b",
+      "type": "backend",
+      "label": "样本执行 ②",
+      "sublabel": "flow_execution",
+      "pos": [
+        560,
+        118
+      ],
+      "size": [
+        170,
+        50
+      ]
+    },
+    {
+      "id": "child-c",
+      "type": "backend",
+      "label": "样本执行 ③",
+      "sublabel": "flow_execution",
+      "pos": [
+        560,
+        176
+      ],
+      "size": [
+        170,
+        50
+      ]
+    },
+    {
+      "id": "child-d",
+      "type": "backend",
+      "label": "样本执行 ④",
+      "sublabel": "flow_execution",
+      "pos": [
+        560,
+        234
+      ],
+      "size": [
+        170,
+        50
+      ]
+    },
+    {
+      "id": "link",
+      "type": "database",
+      "label": "执行 ↔ 样本",
+      "sublabel": "flow_execution_sample",
+      "tag": "缺表",
+      "pos": [
+        500,
+        330
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "sample",
+      "type": "database",
+      "label": "样本",
+      "sublabel": "wms_sample_info",
+      "tag": "八态 + 谱系",
+      "pos": [
+        800,
+        330
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "instance",
+      "type": "database",
+      "label": "实物实例",
+      "sublabel": "wms_material_instance",
+      "tag": "1 样本 : N 实例",
+      "pos": [
+        800,
+        440
+      ],
+      "size": [
+        200,
+        56
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "子执行 × N · parent_group_index",
+      "wraps": [
+        "child-a",
+        "child-b",
+        "child-c",
+        "child-d"
+      ],
+      "pad": 14
+    }
+  ],
+  "connections": [
+    {
+      "id": "c-produce",
+      "from": "device",
+      "to": "batch",
+      "label": "逐个回调",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "c-fanout",
+      "from": "batch",
+      "to": "child-a",
+      "label": "扇出 N 个",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "c-exec",
+      "from": "child-d",
+      "to": "link",
+      "label": "execution_id",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "c-sample",
+      "from": "link",
+      "to": "sample",
+      "label": "sample_id",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "c-instance",
+      "from": "sample",
+      "to": "instance",
+      "label": "挂实物",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "缺表导致查不了的事",
+      "items": [
+        "「这个样本做过哪些实验」——审计必问，现在只能翻 input_params 的 JSON",
+        "「这次实验涉及哪些样本」——无法 join，报表只能靠导出后人工对",
+        "样本状态由哪次执行驱动——wms_sample_info 无 current_execution_id",
+        "重测第 2 次上机——看不出是同一实体的第几次"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "三种扇出时机",
+      "items": [
+        "等齐再扇出：复用现有 FANOUT，零改动，但第 1 个样本要等第 4 个出来",
+        "流式扇出：每产出一个建一个子执行，最贴合业务，需动态 FANOUT",
+        "独立执行：登记一个样本就 start 一个平级执行，成本最低，但父流程不收口"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "选型的判据",
+      "items": [
+        "4 个样本各自走完整生命周期（各自出报告）→ 独立执行",
+        "要 4 个都完成才出批次结论 → 流式扇出 + 全到齐汇聚",
+        "产物是同一母样本的等份 → 样本拆分（SPLIT 谱系）；是 4 个独立个体 → 批量登记，不建谱系"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "还没覆盖的形态",
+      "items": [
+        "阈值汇聚 THRESHOLD(k)：4 个完成 3 个即可放行",
+        "部分失败策略：FAIL_FAST / CONTINUE / THRESHOLD，现在只有全成功与任一成功",
+        "取消传播：父取消时子执行 CASCADE 还是 DETACH",
+        "下游只有一台设备：4 个抢 1 个位置需要排队租约"
+      ]
+    }
+  ]
+}
