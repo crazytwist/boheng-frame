@@ -8,6 +8,7 @@
         <el-tag :type="statusType(order.status)">{{ statusLabel(order.status) }}</el-tag>
       </el-descriptions-item>
       <el-descriptions-item label="装载">{{ order.loadedItemCount || 0 }} / {{ order.targetItemCount || 0 }}</el-descriptions-item>
+      <el-descriptions-item label="执行车辆">{{ order.primaryExecutorCode || '—' }}</el-descriptions-item>
       <el-descriptions-item label="物料">{{ order.materialInstanceId || '—' }}</el-descriptions-item>
       <el-descriptions-item label="起点槽位">{{ order.sourceSlotCode || '—' }}</el-descriptions-item>
       <el-descriptions-item label="目标槽位">{{ order.targetSlotCode || '—' }}</el-descriptions-item>
@@ -19,6 +20,11 @@
     </el-descriptions>
     <el-table v-if="order?.items?.length" class="mt-16px" :data="order.items" size="small">
       <el-table-column label="明细" prop="itemNo" min-width="140" show-overflow-tooltip />
+      <el-table-column label="车载位" width="90">
+        <template #default="scope">
+          {{ scope.row.robotPosCode ? `${scope.row.robotAreaCode || 'HC_1'}:${scope.row.robotPosCode}` : '—' }}
+        </template>
+      </el-table-column>
       <el-table-column label="状态" width="100">
         <template #default="scope">{{ itemStatusLabel(scope.row.status) }}</template>
       </el-table-column>

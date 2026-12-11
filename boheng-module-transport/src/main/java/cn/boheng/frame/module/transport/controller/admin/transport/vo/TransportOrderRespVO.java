@@ -15,6 +15,8 @@ public class TransportOrderRespVO {
     private String orderNo;
     private Long requestId;
     private String requestNo;
+    private Integer sequenceNo;
+    private Integer totalTrips;
     private String routeCode;
     private String routeName;
     private String status;
@@ -22,6 +24,7 @@ public class TransportOrderRespVO {
     private Integer loadedItemCount;
     private String plateType;
     private String primaryExecutorType;
+    private String primaryExecutorCode;
     private String failureCode;
     private String failureMessage;
     private LocalDateTime dispatchAt;

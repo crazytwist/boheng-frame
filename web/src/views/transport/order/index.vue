@@ -24,9 +24,20 @@
 
   <ContentWrap>
     <el-table v-loading="loading" :data="list">
-      <el-table-column label="运输单号" prop="orderNo" min-width="160" show-overflow-tooltip />
-      <el-table-column label="路线" min-width="160" show-overflow-tooltip>
+      <el-table-column label="运输单号" prop="orderNo" min-width="175" show-overflow-tooltip />
+      <el-table-column label="需求 / 趟次" min-width="165" show-overflow-tooltip>
+        <template #default="scope">
+          <span>{{ scope.row.requestNo || '—' }}</span>
+          <el-tag v-if="(scope.row.totalTrips || 1) > 1" size="small" class="ml-6px">
+            第 {{ scope.row.sequenceNo || 1 }}/{{ scope.row.totalTrips }} 趟
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="路线" min-width="150" show-overflow-tooltip>
         <template #default="scope">{{ scope.row.routeName || scope.row.routeCode || '—' }}</template>
+      </el-table-column>
+      <el-table-column label="执行车辆" prop="primaryExecutorCode" width="115" align="center">
+        <template #default="scope">{{ scope.row.primaryExecutorCode || '—' }}</template>
       </el-table-column>
       <el-table-column label="状态" width="110" align="center">
         <template #default="scope">
@@ -73,6 +84,7 @@ const statusOptions = [
   { label: '已取消', value: 'CANCELLED' }
 ]
 
+const message = useMessage()
 const loading = ref(false)
 const list = ref<TransportOrderVO[]>([])
 const total = ref(0)

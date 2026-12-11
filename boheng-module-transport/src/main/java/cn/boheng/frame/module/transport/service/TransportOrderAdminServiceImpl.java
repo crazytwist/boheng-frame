@@ -2,6 +2,8 @@ package cn.boheng.frame.module.transport.service;
 
 import cn.boheng.frame.framework.common.pojo.PageResult;
 import cn.boheng.frame.framework.common.util.object.BeanUtils;
+import cn.boheng.frame.module.transport.controller.admin.transport.vo.TransportOrderBatchCreateReqVO;
+import cn.boheng.frame.module.transport.controller.admin.transport.vo.TransportOrderBatchCreateRespVO;
 import cn.boheng.frame.module.transport.controller.admin.transport.vo.TransportOrderCreateReqVO;
 import cn.boheng.frame.module.transport.controller.admin.transport.vo.TransportOrderItemRespVO;
 import cn.boheng.frame.module.transport.controller.admin.transport.vo.TransportOrderPageReqVO;
@@ -23,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +40,7 @@ import static cn.boheng.frame.module.transport.enums.ErrorCodeConstants.TRANSPOR
 import static cn.boheng.frame.module.transport.enums.ErrorCodeConstants.TRANSPORT_ROUTE_NOT_FOUND;
 import static cn.boheng.frame.module.transport.enums.ErrorCodeConstants.TRANSPORT_SLOT_NOT_FOUND;
 
-/** 运输单查询与手工下单实现。基础版只记账，不向车辆下发。 */
+/** 运输单查询与手工下单实现（支持单件与批量自动拆趟）。 */
 @Service
 @Validated
 public class TransportOrderAdminServiceImpl implements TransportOrderAdminService {
@@ -51,21 +54,51 @@ public class TransportOrderAdminServiceImpl implements TransportOrderAdminServic
     @Resource
     private TransportRouteConfigMapper routeConfigMapper;
     @Resource
+    private TransportVehicleService vehicleService;
+    @Resource
     private TransportWmsApi transportWmsApi;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createOrder(TransportOrderCreateReqVO reqVO) {
-        TransportRouteConfigDO route = requireEnabled(reqVO.getRouteCode());
-        Long materialInstanceId = requireMaterial(reqVO.getMaterialCode());
-        TransportSlotReservationDTO source = resolveSource(reqVO.getSourceSlotCode(), materialInstanceId);
-        TransportSlotReservationDTO target = requireSlot(reqVO.getTargetSlotCode());
-        String token = UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+        TransportOrderBatchCreateReqVO.Item item = new TransportOrderBatchCreateReqVO.Item();
+        item.setMaterialCode(reqVO.getMaterialCode());
+        item.setSourceSlotCode(reqVO.getSourceSlotCode());
+        item.setTargetSlotCode(reqVO.getTargetSlotCode());
+        item.setQuantity(reqVO.getQuantity());
 
+        TransportOrderBatchCreateReqVO batch = new TransportOrderBatchCreateReqVO();
+        batch.setRouteCode(reqVO.getRouteCode());
+        batch.setItems(List.of(item));
+        batch.setRemark(reqVO.getRemark());
+        return createBatchOrders(batch).getOrderIds().get(0);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public TransportOrderBatchCreateRespVO createBatchOrders(TransportOrderBatchCreateReqVO reqVO) {
+        TransportRouteConfigDO route = requireEnabled(reqVO.getRouteCode());
+        List<ResolvedItem> resolved = new ArrayList<>(reqVO.getItems().size());
+        for (TransportOrderBatchCreateReqVO.Item raw : reqVO.getItems()) {
+            Long materialId = requireMaterial(raw.getMaterialCode());
+            TransportSlotReservationDTO source = resolveSource(raw.getSourceSlotCode(), materialId);
+            TransportSlotReservationDTO target = requireSlot(raw.getTargetSlotCode());
+            BigDecimal qty = raw.getQuantity() == null ? BigDecimal.ONE : raw.getQuantity();
+            resolved.add(new ResolvedItem(materialId, source, target, qty));
+        }
+
+        // 单趟承载上限 = min(路线允许上限, 已启用车辆最大车载库位数)
+        int vehicleCap = vehicleService.resolveMaxTripCapacity(route.getCargoKind(), route.getPlateType());
+        int routeCap = route.getAgvLoadCapacity() == null || route.getAgvLoadCapacity() <= 0
+                ? vehicleCap : route.getAgvLoadCapacity();
+        int tripCapacity = Math.max(1, Math.min(routeCap, vehicleCap));
+
+        String token = UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+        boolean isBatch = resolved.size() > 1;
         TransportRequestDO request = TransportRequestDO.builder()
                 .requestNo("TR-" + token)
                 .requestType("MATERIAL_TRANSFER")
-                .transportMode("SINGLE")
+                .transportMode(isBatch ? "SAME_DESTINATION" : "SINGLE")
                 .sourceType("MANUAL")
                 .sourceRef("MANUAL-" + token)
                 .priority(route.getPriority() == null ? 100 : route.getPriority())
@@ -75,46 +108,70 @@ public class TransportOrderAdminServiceImpl implements TransportOrderAdminServic
                 .build();
         requestMapper.insert(request);
 
-        TransportOrderDO order = TransportOrderDO.builder()
-                .orderNo("TO-" + token)
-                .requestId(request.getId())
-                .sequenceNo(1)
-                .planVersion(1)
-                .routeCode(route.getRouteCode())
-                .plateType(route.getPlateType())
-                .targetItemCount(1)
-                .loadedItemCount(0)
-                .currentCycleNo(0)
-                .primaryExecutorType(route.getRouteType())
-                .allocationMode("LOCAL")
-                .status("CREATED")
-                .version(0)
-                .build();
-        orderMapper.insert(order);
+        int totalTrips = (resolved.size() + tripCapacity - 1) / tripCapacity;
+        List<Long> orderIds = new ArrayList<>(totalTrips);
+        List<String> orderNos = new ArrayList<>(totalTrips);
 
-        TransportItemDO item = TransportItemDO.builder()
-                .itemNo(order.getOrderNo() + "-1")
-                .orderId(order.getId())
-                .requestId(request.getId())
-                .loadCycleNo(1)
-                .materialInstanceId(materialInstanceId)
-                .quantity(reqVO.getQuantity() == null ? BigDecimal.ONE : reqVO.getQuantity())
-                .sourceSlotId(source.getSlotId())
-                .sourceSlotCode(source.getSlotCode())
-                .targetSlotId(target.getSlotId())
-                .targetSlotCode(target.getSlotCode())
-                .currentSlotId(source.getSlotId())
-                .currentSlotCode(source.getSlotCode())
-                .cargoKind(route.getCargoKind())
-                .sequenceNo(1)
-                .status("WAITING")
-                .version(0)
-                .build();
-        itemMapper.insert(item);
+        for (int tripIdx = 0; tripIdx < totalTrips; tripIdx++) {
+            int from = tripIdx * tripCapacity;
+            int to = Math.min(from + tripCapacity, resolved.size());
+            List<ResolvedItem> chunk = resolved.subList(from, to);
+            int seqNo = tripIdx + 1;
+            String orderNo = totalTrips == 1 ? ("TO-" + token) : ("TO-" + token + "-" + seqNo);
 
-        request.setActiveOrderId(order.getId());
+            TransportOrderDO order = TransportOrderDO.builder()
+                    .orderNo(orderNo)
+                    .requestId(request.getId())
+                    .sequenceNo(seqNo)
+                    .planVersion(1)
+                    .routeCode(route.getRouteCode())
+                    .plateType(route.getPlateType())
+                    .targetItemCount(chunk.size())
+                    .loadedItemCount(0)
+                    .currentCycleNo(0)
+                    .primaryExecutorType(route.getRouteType())
+                    .allocationMode("LOCAL")
+                    .status("CREATED")
+                    .version(0)
+                    .build();
+            orderMapper.insert(order);
+            orderIds.add(order.getId());
+            orderNos.add(order.getOrderNo());
+
+            for (int i = 0; i < chunk.size(); i++) {
+                ResolvedItem ri = chunk.get(i);
+                TransportItemDO itemDO = TransportItemDO.builder()
+                        .itemNo(order.getOrderNo() + "-" + (i + 1))
+                        .orderId(order.getId())
+                        .requestId(request.getId())
+                        .loadCycleNo(seqNo)
+                        .materialInstanceId(ri.materialId())
+                        .quantity(ri.quantity())
+                        .sourceSlotId(ri.source().getSlotId())
+                        .sourceSlotCode(ri.source().getSlotCode())
+                        .targetSlotId(ri.target().getSlotId())
+                        .targetSlotCode(ri.target().getSlotCode())
+                        .currentSlotId(ri.source().getSlotId())
+                        .currentSlotCode(ri.source().getSlotCode())
+                        .cargoKind(route.getCargoKind())
+                        .sequenceNo(i + 1)
+                        .status("WAITING")
+                        .version(0)
+                        .build();
+                itemMapper.insert(itemDO);
+            }
+        }
+
+        request.setActiveOrderId(orderIds.get(0));
         requestMapper.updateById(request);
-        return order.getId();
+        return TransportOrderBatchCreateRespVO.builder()
+                .requestId(request.getId())
+                .requestNo(request.getRequestNo())
+                .tripCapacity(tripCapacity)
+                .totalTrips(totalTrips)
+                .orderIds(orderIds)
+                .orderNos(orderNos)
+                .build();
     }
 
     @Override
@@ -134,15 +191,18 @@ public class TransportOrderAdminServiceImpl implements TransportOrderAdminServic
     }
 
     private List<TransportOrderRespVO> assemble(List<TransportOrderDO> orders, boolean withItems) {
-        if (orders == null || orders.isEmpty()) {
+        if (orders.isEmpty()) {
             return Collections.emptyList();
         }
         List<Long> orderIds = orders.stream().map(TransportOrderDO::getId).toList();
+        List<Long> requestIds = orders.stream().map(TransportOrderDO::getRequestId).distinct().toList();
         Map<Long, List<TransportItemDO>> items = itemMapper.selectByOrderIds(orderIds).stream()
                 .collect(Collectors.groupingBy(TransportItemDO::getOrderId));
-        Map<Long, TransportRequestDO> requests = requestMapper.selectBatchIds(
-                        orders.stream().map(TransportOrderDO::getRequestId).distinct().toList()).stream()
+        Map<Long, TransportRequestDO> requests = requestMapper.selectBatchIds(requestIds).stream()
                 .collect(Collectors.toMap(TransportRequestDO::getId, Function.identity()));
+        Map<Long, Long> tripCountByRequest = orderMapper.selectList(new LambdaQueryWrapper<TransportOrderDO>()
+                        .in(TransportOrderDO::getRequestId, requestIds)).stream()
+                .collect(Collectors.groupingBy(TransportOrderDO::getRequestId, Collectors.counting()));
         Map<String, TransportRouteConfigDO> routes = mapByCodes(
                 orders.stream().map(TransportOrderDO::getRouteCode).distinct().toList());
         return orders.stream().map(order -> {
@@ -152,6 +212,7 @@ public class TransportOrderAdminServiceImpl implements TransportOrderAdminServic
                 vo.setRequestNo(request.getRequestNo());
                 vo.setRemark(request.getRemark());
             }
+            vo.setTotalTrips(tripCountByRequest.getOrDefault(order.getRequestId(), 1L).intValue());
             TransportRouteConfigDO route = routes.get(order.getRouteCode());
             if (route != null) {
                 vo.setRouteName(route.getRouteName());
@@ -160,8 +221,10 @@ public class TransportOrderAdminServiceImpl implements TransportOrderAdminServic
             if (!orderItems.isEmpty()) {
                 TransportItemDO first = orderItems.get(0);
                 vo.setMaterialInstanceId(first.getMaterialInstanceId());
-                vo.setSourceSlotCode(first.getSourceSlotCode());
-                vo.setTargetSlotCode(first.getTargetSlotCode());
+                vo.setSourceSlotCode(orderItems.stream().map(TransportItemDO::getSourceSlotCode)
+                        .collect(Collectors.joining(", ")));
+                vo.setTargetSlotCode(orderItems.stream().map(TransportItemDO::getTargetSlotCode)
+                        .collect(Collectors.joining(", ")));
             }
             if (withItems) {
                 vo.setItems(BeanUtils.toBean(orderItems, TransportOrderItemRespVO.class));
@@ -213,5 +276,9 @@ public class TransportOrderAdminServiceImpl implements TransportOrderAdminServic
             throw exception(TRANSPORT_SLOT_NOT_FOUND, slotRef);
         }
         return slot;
+    }
+
+    private record ResolvedItem(Long materialId, TransportSlotReservationDTO source,
+                                TransportSlotReservationDTO target, BigDecimal quantity) {
     }
 }

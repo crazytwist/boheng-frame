@@ -2,6 +2,8 @@ package cn.boheng.frame.module.transport.controller.admin.transport;
 
 import cn.boheng.frame.framework.common.pojo.CommonResult;
 import cn.boheng.frame.framework.common.pojo.PageResult;
+import cn.boheng.frame.module.transport.controller.admin.transport.vo.TransportOrderBatchCreateReqVO;
+import cn.boheng.frame.module.transport.controller.admin.transport.vo.TransportOrderBatchCreateRespVO;
 import cn.boheng.frame.module.transport.controller.admin.transport.vo.TransportOrderCreateReqVO;
 import cn.boheng.frame.module.transport.controller.admin.transport.vo.TransportOrderPageReqVO;
 import cn.boheng.frame.module.transport.controller.admin.transport.vo.TransportOrderRespVO;
@@ -41,6 +43,13 @@ public class TransportOrderController {
     @PreAuthorize("@ss.hasPermission('transport:order:create')")
     public CommonResult<Long> create(@Valid @RequestBody TransportOrderCreateReqVO reqVO) {
         return success(orderAdminService.createOrder(reqVO));
+    }
+
+    @PostMapping("/create-batch")
+    @Operation(summary = "批量创建运输单并按承载能力自动拆趟")
+    @PreAuthorize("@ss.hasPermission('transport:order:create')")
+    public CommonResult<TransportOrderBatchCreateRespVO> createBatch(@Valid @RequestBody TransportOrderBatchCreateReqVO reqVO) {
+        return success(orderAdminService.createBatchOrders(reqVO));
     }
 
     @GetMapping("/page")

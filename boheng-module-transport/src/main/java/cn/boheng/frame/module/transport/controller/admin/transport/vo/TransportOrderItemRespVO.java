@@ -18,6 +18,8 @@ public class TransportOrderItemRespVO {
     private String sourceSlotCode;
     private Long targetSlotId;
     private String targetSlotCode;
+    private String robotAreaCode;
+    private String robotPosCode;
     private String cargoKind;
     private String status;
 }
