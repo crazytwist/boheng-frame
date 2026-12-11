@@ -28,6 +28,12 @@ public class TransportItemDO extends TenantBaseDO {
     /** 当前槽位。 */ private Long currentSlotId;
     /** 当前槽位编码。 */ private String currentSlotCode;
     /** 运输载位。 */ private Long transportLoadSlotId;
+    /** 车载库区编码（如 HC_1/HC_2）。 */ private String robotAreaCode;
+    /** 车载库位号（如 1/2，供卸料定位与 slotState 对账）。 */ private String robotPosCode;
+    /** 载荷大类覆写：PLATE / TUBE（为空继承工艺默认）。 */ private String cargoKind;
+    /** 载荷规格高度基准码（如 Plate_5）。 */ private String cargoSpecCode;
+    /** 管件源起始孔位（TUBE 模式使用）。 */ private Integer sourceStartIndex;
+    /** 管件目标起始孔位（TUBE 模式使用）。 */ private Integer targetStartIndex;
     /** 取料停靠点。 */ private Long pickupStopId;
     /** 放料停靠点。 */ private Long dropoffStopId;
     /** 混载组。 */ private String mixGroup;

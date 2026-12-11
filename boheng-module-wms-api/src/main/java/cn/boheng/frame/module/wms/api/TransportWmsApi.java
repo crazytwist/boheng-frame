@@ -44,4 +44,31 @@ public interface TransportWmsApi {
      * @param reservationKey Transport 运行时预约标识
      */
     void confirmTransferSlot(Long slotId, String reservationKey);
+
+    /**
+     * 按槽位主键查询槽位快照。
+     *
+     * @param slotId 槽位主键
+     * @return 槽位快照，不存在返回 null
+     */
+    TransportSlotReservationDTO getSlotById(Long slotId);
+
+    /**
+     * 反查顶层物料实例当前所在的根槽位快照。
+     *
+     * @param materialInstanceId 物料实例主键
+     * @return 所在根槽位快照，未上架或不存在返回 null
+     */
+    TransportSlotReservationDTO getMaterialRootSlot(Long materialInstanceId);
+
+    /**
+     * 提交物料移库落位（遵循「一顶层容器占一槽位」），生成 WMS MOVE 流水并刷新起终点槽位占用。
+     *
+     * @param materialInstanceId 顶层物料实例主键
+     * @param targetSlotId       目标槽位主键
+     * @param businessNo         业务单号（如运输单号）
+     * @param idempotentKey      幂等键（防重放重复记账）
+     * @return 生成的 WMS 移动流水主键
+     */
+    Long commitMaterialTransfer(Long materialInstanceId, Long targetSlotId, String businessNo, String idempotentKey);
 }

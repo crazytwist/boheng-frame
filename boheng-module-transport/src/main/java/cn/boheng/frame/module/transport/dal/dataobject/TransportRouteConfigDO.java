@@ -31,6 +31,12 @@ public class TransportRouteConfigDO extends TenantBaseDO {
     private String targetStationCode;
     /** 终点区域编码，对应 target_zone_code。 */
     private String targetZoneCode;
+    /** 下发粒度：STEP_BY_STEP / COMPOSITE / PRESET_FLOW。 */
+    private String dispatchMode;
+    /** 车端预置工作流键（PRESET_FLOW 模式必填）。 */
+    private String presetFlowKey;
+    /** 载荷大类：PLATE 整盘托板 / TUBE 管件批量。 */
+    private String cargoKind;
     /** AGV 移动动作能力键。 */
     private String moveActionKey;
     /** AGV 取料动作能力键。 */

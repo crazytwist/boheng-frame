@@ -40,8 +40,14 @@ class TransportSchemaAlignmentTest {
         Set<String> order = fieldNames(TransportOrderDO.class);
         assertTrue(order.containsAll(Set.of(
                 "sequenceNo", "routeCode", "plateType", "targetItemCount", "loadedItemCount", "currentCycleNo")));
-        assertTrue(hasField(TransportItemDO.class, "loadCycleNo"));
-        assertTrue(hasField(TransportOperationDO.class, "cycleNo"));
+        Set<String> route = fieldNames(TransportRouteConfigDO.class);
+        assertTrue(route.containsAll(Set.of("dispatchMode", "presetFlowKey", "cargoKind")));
+        Set<String> item = fieldNames(TransportItemDO.class);
+        assertTrue(item.containsAll(Set.of(
+                "loadCycleNo", "robotAreaCode", "robotPosCode", "cargoKind", "cargoSpecCode",
+                "sourceStartIndex", "targetStartIndex")));
+        Set<String> operation = fieldNames(TransportOperationDO.class);
+        assertTrue(operation.containsAll(Set.of("cycleNo", "waitingStationCode")));
         assertTrue(hasField(TransportLocalLockDO.class, "releaseReason"));
     }
 
