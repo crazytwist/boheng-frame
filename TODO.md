@@ -22,7 +22,7 @@
 | A-06 | 恢复设备默认回调路由 | ✅ 已落地 | 0.5d | `DeviceCallbackController` 恢复带命令号的 `@PostMapping("/{commandNo}")`；`/api/callback/{commandNo}`、`/api/callback`、`/api/OnResponse` 三者共存不撞路径 |
 | A-07 | 文档事实源切换 | ✅ 已落地 | 1d | `doc/11-全系统错误处理` 错误码段已改为 003=wms、005=flow；`doc/16/17/18` 文首加了样本字段勘误。历史设计稿正文未逐篇重写 |
 | A-08 | 物料域建库脚本补 3 处迁移 | ✅ 已落地 | 0.5d | `wms-final.sql` 补齐 `max_count` / 预留 3 列 / `suitable_materials`；在空库上执行后启动无 `Unknown column` |
-| A-09 | 物料域历史残留清理 | 🟠 下一批 | 1d | 12 张芋道遗留表与 5 个孤儿列从本地库与文档中移除；`wms_zone_material_type` 确认废弃 |
+| A-09 | 物料域历史残留清理 | ✅ 已落地 | 1d | 12 张芋道遗留表、`wms_zone_material_type` 与 5 表 27 个孤儿列（含 3 索引）已从本地库移除；新增幂等清理脚本 `sql/mysql/archive/wms-legacy-cleanup.sql` |
 | A-11 | 设备域建库脚本补 8 列 | ✅ 已落地 | 0.5d | `device.sql` 补齐 `device_action` 4 列 + `device_command` 4 列；空库建表后 10 个 DO 全部命中 |
 | A-12 | 设备域两处 P0 代码缺陷 | ✅ 已落地 | 1.5d | G-02 响应体 4KB 截断移到日志层（解析/落库走全文）；G-01 恢复默认回调路由且不与 `AgvTaskCallbackController` 撞路径 |
 | A-13 | 设备域契约与库残留 | ✅ 已落地 | 1d | `DeviceSelectReqDTO.actionCodes`／`requireIdle` 死参数处理；库中 11 列反向漂移清理 |
@@ -49,6 +49,13 @@
 > 结果：7 张表全部建成，`uk_root_slot` / `uk_sample_id` / `uk_idempotent` 与 `slot_unique_key` / `sample_id_key` 生成列齐全，**7 个 DO 共 148 个业务列 0 缺**。临时库已清理。
 
 ### A-09 明细（P1 · 库污染与追溯缺口）
+
+> ✅ **2026-12-09 已执行**：
+> - 删除前备份至 `.workbuddy/backup/wms-20261209-before-a09-cleanup.sql`（110K，含 13 张待删表与 5 张主表结构及数据）。
+> - 新增幂等脚本 `sql/mysql/archive/wms-legacy-cleanup.sql`，本地库实跑两次（验证幂等）：
+>   1. 删除 12 张芋道遗留表 + `wms_zone_material_type`（均为 0 行、代码 0 引用）；
+>   2. 删除 5 张主表上共 27 个孤儿列及 3 个旧索引（`idx_batch_no` / `idx_expired` / `idx_source_execution`）。
+> - 验证：本地库 `wms_*` 仅剩权威 7 表，与 `wms-final.sql` 列比对 0 extra / 0 missing；`boheng-module-wms` 全量单测通过。
 
 - **12 张芋道遗留表零引用**：`wms_inventory` / `wms_inventory_history` / `wms_material_info` / `wms_material_batch` / `wms_in_order(_detail)` / `wms_out_order(_detail)` / `wms_check_order(_detail)` / `wms_move_order(_detail)`，全部来自 `sql/mysql/wms.sql`（v1.4 十八表），代码与菜单均 0 引用。
 - **`wms_zone_material_type` 零引用**：无 DO、无 Mapper、无菜单。

@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AGV 标准接口文档 · 统一查阅版</title>
+<style>
+  :root{
+    --bg:#f6f7f9;
+    --panel:#ffffff;
+    --ink:#171a1f;
+    --ink-2:#3d444e;
+    --ink-3:#6b7480;
+    --line:#e3e6eb;
+    --line-2:#eef0f4;
+    --accent:#0f6f8c;
+    --accent-soft:#e8f4f8;
+    --post:#0f6f8c;
+    --get:#2f7a4f;
+    --warn-bg:#fdf6e8;
+    --warn-line:#e8d5a8;
+    --warn-ink:#8a6216;
+    --code-bg:#12161c;
+    --code-ink:#dfe6ee;
+    --mono:"SF Mono",SFMono-Regular,"JetBrains Mono",Menlo,Consolas,monospace;
+    --radius:10px;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-size:14px;
+    line-height:1.7;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--accent);text-decoration:none;}
+  a:hover{text-decoration:underline;}
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{
+    position:sticky;top:0;z-index:50;
+    background:rgba(255,255,255,.92);
+    backdrop-filter:saturate(180%) blur(10px);
+    border-bottom:1px solid var(--line);
+  }
+  .topbar-inner{
+    max-width:1400px;margin:0 auto;padding:12px 28px;
+    display:flex;align-items:center;gap:18px;flex-wrap:wrap;
+  }
+  .brand{display:flex;align-items:baseline;gap:10px;}
+  .brand h1{font-size:16px;margin:0;font-weight:700;letter-spacing:.2px;}
+  .brand span{font-size:12px;color:var(--ink-3);}
+  .stats{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap;}
+  .stat{
+    border:1px solid var(--line);border-radius:999px;background:#fff;
+    padding:3px 11px;font-size:12px;color:var(--ink-2);white-space:nowrap;
+  }
+  .stat b{color:var(--accent);font-variant-numeric:tabular-nums;}
+  .search{
+    position:relative;flex:0 0 260px;
+  }
+  .search input{
+    width:100%;padding:7px 12px 7px 32px;border:1px solid var(--line);
+    border-radius:8px;font-size:13px;background:#fff;color:var(--ink);outline:none;
+    font-family:inherit;
+  }
+  .search input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);}
+  .search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);opacity:.45;}
+
+  /* ---------- 布局 ---------- */
+  .layout{max-width:1400px;margin:0 auto;display:grid;grid-template-columns:250px minmax(0,1fr);gap:32px;padding:28px;}
+
+  /* ---------- 侧栏 ---------- */
+  .sidebar{position:sticky;top:78px;align-self:start;max-height:calc(100vh - 100px);overflow-y:auto;padding-right:6px;}
+  .nav-group{margin-bottom:20px;}
+  .nav-title{
+    font-size:11px;letter-spacing:1.2px;text-transform:uppercase;
+    color:var(--ink-3);font-weight:700;margin:0 0 8px 8px;
+  }
+  .nav a{
+    display:flex;align-items:center;gap:7px;
+    padding:5px 8px;border-radius:6px;color:var(--ink-2);font-size:13px;
+    border-left:2px solid transparent;line-height:1.4;
+  }
+  .nav a:hover{background:#eceff3;text-decoration:none;color:var(--ink);}
+  .nav a.active{background:var(--accent-soft);color:var(--accent);border-left-color:var(--accent);font-weight:600;}
+  .nav a .dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.35;flex:0 0 auto;}
+  .nav a.hidden{display:none;}
+
+  /* ---------- 内容区 ---------- */
+  main{min-width:0;}
+  section{margin-bottom:40px;scroll-margin-top:88px;}
+  h2.sec{
+    font-size:13px;letter-spacing:1.4px;text-transform:uppercase;
+    color:var(--ink-3);font-weight:700;margin:0 0 16px;
+    padding-bottom:8px;border-bottom:1px solid var(--line);
+  }
+
+  /* 卡片 */
+  .card{
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    margin-bottom:18px;overflow:hidden;scroll-margin-top:88px;
+  }
+  .card.hidden{display:none;}
+  .card-head{
+    padding:16px 20px 14px;border-bottom:1px solid var(--line-2);
+    background:linear-gradient(180deg,#fcfdfe,#f9fafb);
+  }
+  .card-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .card-title h3{margin:0;font-size:15.5px;font-weight:700;letter-spacing:.2px;}
+  .idx{
+    font-family:var(--mono);font-size:11px;color:var(--ink-3);
+    border:1px solid var(--line);border-radius:5px;padding:0 6px;background:#fff;
+  }
+  .method{
+    font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.6px;
+    padding:2px 8px;border-radius:5px;color:#fff;
+  }
+  .method.post{background:var(--post);}
+  .method.get{background:var(--get);}
+  .tag{
+    font-size:11px;padding:2px 7px;border-radius:5px;white-space:nowrap;
+    border:1px solid var(--line);color:var(--ink-3);background:#fff;
+  }
+  .tag.opt{border-color:#d9c3a0;color:#8a6216;background:#fdf8ee;}
+  .path-row{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap;}
+  .path{
+    font-family:var(--mono);font-size:13px;color:var(--ink);
+    background:#f2f4f7;border:1px solid var(--line);border-radius:6px;
+    padding:4px 10px;word-break:break-all;
+  }
+  .copy{
+    font-size:11px;border:1px solid var(--line);background:#fff;color:var(--ink-3);
+    border-radius:5px;padding:2px 8px;cursor:pointer;font-family:inherit;
+  }
+  .copy:hover{border-color:var(--accent);color:var(--accent);}
+  .desc{margin:10px 0 0;color:var(--ink-2);font-size:13.5px;}
+  .desc b{color:var(--ink);font-weight:600;}
+
+  .card-body{padding:18px 20px 20px;}
+  .block{margin-bottom:18px;}
+  .block:last-child{margin-bottom:0;}
+  .block-label{
+    font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-3);
+    font-weight:700;margin:0 0 8px;display:flex;align-items:center;gap:8px;
+  }
+  .block-label::after{content:"";flex:1;height:1px;background:var(--line-2);}
+
+  table{width:100%;border-collapse:collapse;font-size:13px;}
+  thead th{
+    text-align:left;font-weight:600;color:var(--ink-2);font-size:12px;
+    background:#f7f8fa;border-bottom:1px solid var(--line);
+    padding:7px 10px;white-space:nowrap;
+  }
+  tbody td{padding:7px 10px;border-bottom:1px solid var(--line-2);vertical-align:top;color:var(--ink-2);}
+  tbody tr:last-child td{border-bottom:none;}
+  tbody tr:hover{background:#fafbfc;}
+  td.code,th.code{font-family:var(--mono);font-size:12.5px;color:var(--ink);white-space:nowrap;}
+  td.type{font-family:var(--mono);font-size:12px;color:var(--accent);white-space:nowrap;}
+  td.req{text-align:center;font-family:var(--mono);font-size:12px;}
+  td.req.y{color:#b42318;font-weight:700;}
+  td.req.n{color:var(--ink-3);}
+  td.dir{white-space:nowrap;}
+  td.brief{color:var(--ink-3);font-size:12.5px;min-width:220px;}
+  td.code.lvl1{padding-left:26px;font-weight:600;}
+  td.code.lvl2{padding-left:46px;}
+  td.code.lvl3{padding-left:64px;}
+  td.code.lvl2::before,td.code.lvl3::before{content:"└ ";color:var(--ink-3);opacity:.45;}
+  tr.subrow td{background:#fbfcfd;}
+  tr.subrow:hover td{background:#f7f9fb;}
+
+  pre{
+    margin:0;background:var(--code-bg);color:var(--code-ink);
+    border-radius:8px;padding:14px 16px;overflow-x:auto;
+    font-family:var(--mono);font-size:12.5px;line-height:1.65;
+    tab-size:2;
+  }
+  pre .k{color:#7fd1e8;}
+  pre .s{color:#b6e3a0;}
+  pre .n{color:#e8c07d;}
+  pre .b{color:#e88fa0;}
+  .code-wrap{position:relative;}
+  .code-wrap .copy{position:absolute;top:8px;right:8px;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.22);color:#c8d2dd;}
+  .code-wrap .copy:hover{background:rgba(255,255,255,.18);color:#fff;border-color:rgba(255,255,255,.4);}
+  .code-tab{font-size:11px;color:var(--ink-3);margin-bottom:6px;font-family:var(--mono);}
+
+  .note{
+    border-left:3px solid var(--warn-line);background:var(--warn-bg);
+    border-radius:0 6px 6px 0;padding:9px 13px;font-size:12.5px;color:var(--warn-ink);
+    margin-top:10px;
+  }
+  .note b{font-weight:700;}
+  .empty{color:var(--ink-3);font-size:12.5px;font-style:normal;padding:6px 0;}
+
+  /* 概览统计 */
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:22px;}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;}
+  .kpi .num{font-size:24px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums;line-height:1.2;}
+  .kpi .lbl{font-size:12px;color:var(--ink-3);margin-top:2px;}
+
+  /* 说明块 */
+  .info{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px;}
+  .info h4{margin:0 0 8px;font-size:14px;font-weight:700;}
+  .info h4:not(:first-child){margin-top:20px;}
+  .info p{margin:0 0 8px;color:var(--ink-2);font-size:13.5px;}
+  .info ul,.info ol{margin:0 0 8px;padding-left:20px;color:var(--ink-2);font-size:13.5px;}
+  .info li{margin-bottom:5px;}
+  .flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin:14px 0 4px;}
+  .flow-step{
+    flex:1 1 150px;min-width:130px;border:1px solid var(--line);border-radius:8px;
+    padding:10px 12px;background:#fbfcfd;
+  }
+  .flow-step .n{font-family:var(--mono);font-size:11px;color:var(--accent);font-weight:700;}
+  .flow-step .t{font-size:12.5px;font-weight:600;margin-top:3px;color:var(--ink);}
+  .flow-step .d{font-size:11.5px;color:var(--ink-3);margin-top:2px;line-height:1.5;}
+  .flow-arrow{display:flex;align-items:center;padding:0 6px;color:var(--ink-3);font-size:14px;}
+
+  footer{max-width:1400px;margin:0 auto;padding:0 28px 48px;color:var(--ink-3);font-size:12px;}
+
+  /* 打印 */
+  @page{margin:14mm 12mm;}
+  @media print{
+    body{background:#fff;font-size:11px;}
+    .topbar,.sidebar,.copy{display:none !important;}
+    .layout{display:block;padding:0;max-width:none;}
+    .card{break-inside:auto;border-color:#ccc;box-shadow:none;}
+    .card-head{break-after:avoid;background:#fafafa;}
+    .card-body{padding:12px 14px;}
+    tr,pre,.note,.kpi,.flow-step{break-inside:avoid;}
+    .block-label,h2.sec,h4{break-after:avoid;}
+    pre{background:#f4f5f7;color:#111;border:1px solid #ddd;font-size:10px;}
+    pre .k{color:#0d5b70;}
+    pre .s{color:#1d6b3b;}
+    pre .n{color:#8a5a00;}
+    pre .b{color:#8a1f3a;}
+    section{page-break-after:auto;margin-bottom:20px;}
+    h2.sec{margin-top:16px;}
+    td.brief{min-width:0;font-size:10px;color:#444;}
+    #masterTable{font-size:10px;}
+    #masterTable td.code{font-size:10px;}
+    .kpi{padding:10px 12px;}
+    .kpi .num{font-size:20px;}
+  }
+  @media (max-width:980px){
+    .layout{grid-template-columns:1fr;padding:18px;}
+    .sidebar{display:none;}
+    .search{flex:1 1 100%;}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <h1>AGV 标准接口文档</h1>
+      <span>统一查阅版 · v1.0</span>
+    </div>
+    <div class="search">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="搜索接口名 / 路径 / 参数…" autocomplete="off">
+    </div>
+    <div class="stats">
+      <span class="stat"><b>16</b> 个接口</span>
+      <span class="stat"><b>3</b> 类方向</span>
+      <span class="stat"><b>4</b> 个选配</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="nav" id="nav"></div>
+  </aside>
+
+  <main>
+    <!-- ============ 概览 ============ -->
+    <section id="overview">
+      <h2 class="sec">一、文档概览</h2>
+
+      <div class="kpis">
+        <div class="kpi"><div class="num">16</div><div class="lbl">接口总数（不含说明页）</div></div>
+        <div class="kpi"><div class="num">8</div><div class="lbl">控制类（服务端 → AGV）</div></div>
+        <div class="kpi"><div class="num">3</div><div class="lbl">查询类（主动拉取）</div></div>
+        <div class="kpi"><div class="num">5</div><div class="lbl">回调类（AGV → 服务端）</div></div>
+      </div>
+
+      <div class="info" style="margin-bottom:22px;">
+        <h4>通用约定</h4>
+        <ul>
+          <li><b>传输协议</b>：HTTP + JSON，请求头统一 <code style="font-family:var(--mono)">Content-Type: application/json</code>。</li>
+          <li><b>统一响应结构</b>：<code style="font-family:var(--mono)">code = 0</code> 表示成功，<code style="font-family:var(--mono)">code = 1</code> 表示异常/失败；失败原因看 <code style="font-family:var(--mono)">message</code>。</li>
+          <li><b>路径规范</b>：原文档部分回调类路径缺少前导 <code style="font-family:var(--mono)">/</code>（写作 <code style="font-family:var(--mono)">device/agv/state</code>），本文档已统一补全为 <code style="font-family:var(--mono)">/device/agv/...</code>。</li>
+          <li><b>示例 JSON</b>：原文多处存在尾随逗号、字符串未加引号等非法写法，本文档示例已规范化为合法 JSON，原文差异统一记录在 <a href="#appendix">附录 A</a>。</li>
+        </ul>
+      </div>
+
+      <div class="card" style="margin-bottom:0;">
+        <div class="card-head">
+          <div class="card-title"><h3>接口总表</h3><span class="tag">点击名称跳转</span></div>
+        </div>
+        <div class="card-body" style="padding-top:0;">
+          <table id="masterTable">
+            <thead>
+              <tr><th class="code">#</th><th>接口名称</th><th class="code">方法</th><th class="code">接口地址</th><th>方向</th><th>说明</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 系统说明 ============ -->
+    <section id="system">
+      <h2 class="sec">二、系统说明与通讯逻辑</h2>
+      <div class="info">
+        <h4>2.1 接入方式</h4>
+        <p>外部系统通过 HTTP 接口直接与 AGV 调度服务通讯，无需额外中间件。外部系统既可作为<b>调用方</b>下发控制指令、主动查询状态，也需作为<b>被调方</b>提供回调地址，接收 AGV 主动上报的状态、位置与任务结果。</p>
+
+        <h4>2.2 调用流程（一问二答策略）</h4>
+        <p>外部系统给 AGV 下发任务并执行时，遵循「一问二答」：</p>
+        <div class="flow">
+          <div class="flow-step"><div class="n">01 · 一问</div><div class="t">下发指令</div><div class="d">外部系统调用控制类接口，携带任务参数</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step"><div class="n">02 · 第一答</div><div class="t">同步受理</div><div class="d">AGV 先校验指令格式：格式错误立即返回错误原因；格式正确则同步返回成功并开始执行</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step"><div class="n">03 · 执行</div><div class="t">任务运行</div><div class="d">执行期间通过定时回调上报状态/位置，协同点通过 waitSignal 等待放行</div></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step"><div class="n">04 · 第二答</div><div class="t">异步回调</div><div class="d">任务完成或失败时，经 <code style="font-family:var(--mono)">taskState</code> 回传终态</div></div>
+        </div>
+
+        <h4>2.3 AGV 状态枚举</h4>
+        <table style="margin-top:8px;">
+          <thead><tr><th class="code">状态</th><th>中文</th><th>说明</th><th>是否接受外部任务</th></tr></thead>
+          <tbody>
+            <tr><td class="code">Idle</td><td>空闲</td><td>可接受外部任务</td><td>是</td></tr>
+            <tr><td class="code">Runing</td><td>正在运行</td><td>运行中（原文拼写如此，少一个 n）</td><td>否</td></tr>
+            <tr><td class="code">Error</td><td>故障</td><td>存在故障</td><td>否</td></tr>
+            <tr><td class="code">Charging</td><td>充电中</td><td>充电中</td><td>否</td></tr>
+          </tbody>
+        </table>
+
+        <h4>2.4 状态回传数值映射</h4>
+        <p>回调/查询接口中的 <code style="font-family:var(--mono)">state</code> 字段使用数字编码：<code style="font-family:var(--mono)">1</code> = idle 未运行/空闲 · <code style="font-family:var(--mono)">2</code> = runing 运行中 · <code style="font-family:var(--mono)">3</code> = charging 充电中 · <code style="font-family:var(--mono)">4</code> = error 错误。</p>
+        <p style="margin-bottom:0;">任务执行状态 <code style="font-family:var(--mono)">runState</code>：<code style="font-family:var(--mono)">1</code> = RUNING 执行中 · <code style="font-family:var(--mono)">2</code> = DONE 完成 · <code style="font-family:var(--mono)">255</code> = ERROR 失败。</p>
+      </div>
+    </section>
+
+    <!-- 接口卡片容器 -->
+    <div id="groups"></div>
+
+    <!-- ============ 附录 ============ -->
+    <section id="appendix">
+      <h2 class="sec">附录 A · 原文勘误与待确认事项</h2>
+      <div class="info" style="margin-bottom:18px;">
+        <p style="margin:0;">下表为源文件 <code style="font-family:var(--mono)">AGV标准接口文档.xlsx</code> 中发现的定义不一致、缺漏与非法 JSON 写法。本文档正文已按「合理推断」规范化，<b>但需与 AGV 厂商逐条确认后再作为开发依据</b>。</p>
+      </div>
+      <div class="card" style="margin-bottom:0;">
+        <div class="card-body" style="padding-top:16px;">
+          <table>
+            <thead><tr><th style="width:130px;">位置</th><th>问题</th><th style="width:90px;">影响</th></tr></thead>
+            <tbody>
+              <tr><td class="code">startTask</td><td>数组容器只写了类型 <code>List&lt;AgvCommand&gt;</code>，<b>未给出参数代码</b>（示例中用 <code>agvCmdList</code>）</td><td>高</td></tr>
+              <tr><td class="code">startTask</td><td><code>step1/step2/step3</code> 的「数据格式」列为空（应为 object）</td><td>低</td></tr>
+              <tr><td class="code">startTask</td><td><code>taskName</code> 在 step1 标 N、在 step3 标 Y，不一致</td><td>中</td></tr>
+              <tr><td class="code">startTask</td><td>请求示例 step3 中出现了 <code>sourceArea</code>/<code>sourcePos</code>，但 step3 参数表未定义这两个字段</td><td>中</td></tr>
+              <tr><td class="code">camera/action</td><td>接口方式写作 <code>Get</code>（大小写不规范）；请求示例用 <code>destination</code>，而参数表定义的是 <code>command</code></td><td>高</td></tr>
+              <tr><td class="code">claw/startMoving</td><td><code>deviceId</code> 示例值 <code>"LM1"</code> 与定义 <code>1</code>/<code>2</code>（夹爪1/夹爪2）不符</td><td>中</td></tr>
+              <tr><td class="code">agv/state</td><td>「电量」参数代码单元格为两个空格，<b>没有字段名</b>；示例也未给该字段</td><td>高</td></tr>
+              <tr><td class="code">agv/station</td><td>请求示例给的是 <code>state</code>，而参数应为 <code>station</code></td><td>中</td></tr>
+              <tr><td class="code">getAgvState / getSlotState / getAgvStation</td><td>入参区有标题但<b>无任何入参参数</b>，请求示例为空</td><td>低</td></tr>
+              <tr><td class="code">agv/taskState</td><td><code>runState</code> 参数名称误写为「样本集合」；另有游离返回示例含 <code>data.deviceId</code> 无说明</td><td>中</td></tr>
+              <tr><td class="code">agv/startAgain</td><td>请求参数「参数说明」单元格内容为数字 <code>1</code></td><td>低</td></tr>
+              <tr><td class="code">agv/control</td><td><code>command</code> 定义 int，示例写成字符串 <code>"5"</code></td><td>低</td></tr>
+              <tr><td class="code">7 个回调类</td><td>接口地址缺前导 <code>/</code>（<code>device/agv/...</code>），与控制类 <code>/device/...</code> 不一致</td><td>高</td></tr>
+              <tr><td class="code">多处</td><td>示例 JSON 含尾随逗号、<code>message</code> 值未加引号，<b>不是合法 JSON</b></td><td>中</td></tr>
+              <tr><td class="code">系统介绍</td><td>4 张流程图（接入图、调用流程图、状态切换图）为浮动图片，文本层无内容，需厂商提供原图</td><td>中</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<footer>
+  来源：<code style="font-family:var(--mono)">/Users/yinan/Desktop/AGV标准接口文档.xlsx</code>（17 个工作表：1 个系统介绍 + 16 个接口页）　·　整理：2026-12-11　·　本文档为只读梳理结果，未改动源文件。
+</footer>
+
+<script>
+/* =========================================================
+   数据层：16 个接口
+   ========================================================= */
+const R_OK = [
+  {c:'code', n:'状态', t:'Integer', d:'0 表示成功，1 表示异常，异常时查看 message'},
+  {c:'message', n:'消息', t:'String', d:'提示信息'}
+];
+const RES_OK = '{\n  "code": 0,\n  "message": "接口调用成功"\n}';
+
+const IFACES = [
+  /* ---------------- 控制类 ---------------- */
+  {
+    id:'i-control', group:'control', name:'复合机器人整体控制', method:'POST', path:'/device/agv/control',
+    desc:'复合机器人整体控制（初始化 / 运行 / 暂停 / 终止 / 去等待位 / 去充电位）。',
+    params:[{c:'command', n:'指令', t:'int', r:'Y', d:'1: 初始化<br>2: 运行<br>3: 暂停<br>4: 终止<br>5: 去等待位置<br>6: 去充电位置'}],
+    req:'{\n  "command": 5\n}',
+    respParams:R_OK, resp:RES_OK
+  },
+  {
+    id:'i-startTask', group:'control', name:'控制 AGV 执行任务', method:'POST', path:'/device/agv/startTask',
+    desc:'通知 AGV 执行取放任务。入参为三层嵌套：<b>任务 → 指令列表（agvCmdList）→ 步骤（step1/step2/step3）→ 字段</b>，一次可下发多个取放指令。',
+    params:[
+      {c:'taskId', n:'任务唯一标识', t:'string', r:'Y', d:'任务 ID，每个任务对应唯一 ID', lvl:0},
+      {c:'agvCmdList', n:'指令列表', t:'List&lt;AgvCommand&gt;', r:'Y', d:'复合取放任务指令集合（原文只给出类型，未给参数代码）', lvl:0},
+      {c:'taskType', n:'任务类型', t:'string', r:'Y', d:'该任务的操作对象：1: 盘　2: 管', lvl:1},
+      {c:'plateType', n:'盘/管类型', t:'string', r:'Y', d:'根据高度差动态计算抓取盘/管的位置，标定时用最低的作为基准', lvl:1},
+      {c:'step1', n:'任务步骤（第一步：取到 AGV 上）', t:'object', r:'N', d:'从源库位抓取放到 AGV 上', lvl:1},
+      {c:'taskName', n:'任务名称', t:'string', r:'N', d:'AGV 工作流名称，从抓取位置抓取', lvl:2},
+      {c:'sourceArea', n:'目标库位', t:'string', r:'N', d:'盘用 / 管用', lvl:2},
+      {c:'sourcePos', n:'目标位置', t:'string', r:'N', d:'盘用 / 管用', lvl:2},
+      {c:'agvArea', n:'AGV 库位', t:'string', r:'N', d:'盘用 / 管用', lvl:2},
+      {c:'agvPos', n:'位置', t:'string', r:'N', d:'盘用 / 管用', lvl:2},
+      {c:'sourceStartPos', n:'起始位置', t:'string', r:'N', d:'管用', lvl:2},
+      {c:'count', n:'抓取数量', t:'string', r:'N', d:'管用', lvl:2},
+      {c:'destinationStartPos', n:'放置起始位置', t:'string', r:'N', d:'管用', lvl:2},
+      {c:'step2', n:'任务步骤（第二步：AGV 移动）', t:'object', r:'N', d:'AGV 移动到目标站点', lvl:1},
+      {c:'taskName', n:'任务名称', t:'string', r:'N', d:'AGV 工作流名称', lvl:2},
+      {c:'agvStationName', n:'AGV 站点名称', t:'string', r:'N', d:'AGV 要移动到的站点名称', lvl:2},
+      {c:'step3', n:'任务步骤（第三步：从 AGV 上取到其他位置）', t:'object', r:'N', d:'从 AGV 上抓取放到目标库位', lvl:1},
+      {c:'taskName', n:'任务名称', t:'string', r:'Y', d:'AGV 工作流名称，从 AGV 上抓取', lvl:2},
+      {c:'agvArea', n:'AGV 库位', t:'string', r:'N', d:'盘用 / 管用', lvl:2},
+      {c:'agvPos', n:'位置', t:'string', r:'N', d:'盘用 / 管用', lvl:2},
+      {c:'desArea', n:'目标库位', t:'string', r:'N', d:'盘用 / 管用', lvl:2},
+      {c:'desPos', n:'目标位置', t:'string', r:'N', d:'盘用 / 管用', lvl:2},
+      {c:'sourceStartPos', n:'起始位置', t:'string', r:'N', d:'管用', lvl:2},
+      {c:'count', n:'抓取数量', t:'string', r:'N', d:'管用', lvl:2},
+      {c:'destinationStartPos', n:'放置起始位置', t:'string', r:'N', d:'管用', lvl:2}
+    ],
+    req:'{\n  "taskId": "TASK_20260516_001",\n  "agvCmdList": [\n    {\n      "taskType": "1",\n      "plateType": "Plate_5",\n      "step1": {\n        "taskName": "C_2",\n        "sourceArea": "C_2",\n        "sourcePos": "1",\n        "agvArea": "HC_2",\n        "agvPos": "1",\n        "sourceStartPos": "1",\n        "count": "1",\n        "destinationStartPos": "1"\n      },\n      "step2": {\n        "taskName": "AgvMove",\n        "agvStationName": "AP5"\n      },\n      "step3": {\n        "taskName": "C_1",\n        "agvArea": "HC_1",\n        "agvPos": "1",\n        "desArea": "C_1",\n        "desPos": "1",\n        "sourceStartPos": "1",\n        "count": "10",\n        "destinationStartPos": "1"\n      }\n    }\n  ]\n}',
+    respParams:R_OK, resp:RES_OK,
+    notes:['<b>agvCmdList</b> 为按示例推断的参数代码，原文只给出类型 <code>List&lt;AgvCommand&gt;</code>。','示例 step3 中的 <code>sourceArea</code> / <code>sourcePos</code> 在参数表中未定义，已从示例中移除。']
+  },
+  {
+    id:'i-runFlow', group:'control', name:'控制 AGV 执行工作流', method:'POST', path:'/device/agv/runFlow',
+    desc:'通知 AGV 执行指定的工作流。',
+    params:[
+      {c:'taskId', n:'任务唯一标识', t:'string', r:'Y', d:'任务 ID，每个任务对应唯一 ID'},
+      {c:'taskName', n:'任务名称', t:'string', r:'N', d:'工作流名称 / 编号'}
+    ],
+    req:'{\n  "taskId": "TASK_20260516_001",\n  "taskName": "1"\n}',
+    respParams:R_OK, resp:RES_OK
+  },
+  {
+    id:'i-startAgain', group:'control', name:'服务端通知 AGV 继续', method:'POST', path:'/device/agv/startAgain',
+    desc:'配合 <code style="font-family:var(--mono)">waitSignal</code> 使用：AGV 到达协同点后暂停并等待，服务端调用本接口放行继续执行。',
+    params:[{c:'taskId', n:'任务 ID', t:'string', r:'Y', d:'待继续执行的任务 ID'}],
+    req:'{\n  "taskId": "1"\n}',
+    respParams:R_OK, resp:RES_OK,
+    notes:['原文「参数说明」单元格内容为数字 <code>1</code>，已按语义补写为「待继续执行的任务 ID」。']
+  },
+  {
+    id:'i-startMoving', group:'control', optional:true, name:'控制 AGV 移动', method:'POST', path:'/device/agv/startMoving',
+    desc:'通知 AGV 从当前点移动到下一个站点（点对点移动，<b>选配</b>）。',
+    params:[
+      {c:'taskId', n:'任务唯一标识', t:'string', r:'Y', d:'任务 ID，每个任务对应唯一 ID'},
+      {c:'destination', n:'目的地', t:'string', r:'Y', d:'目标站点名称，如 <code>LM1</code>'}
+    ],
+    req:'{\n  "taskId": "2",\n  "destination": "LM1"\n}',
+    respParams:R_OK, resp:RES_OK
+  },
+  {
+    id:'i-arm', group:'control', optional:true, name:'控制机械臂移动', method:'POST', path:'/device/arm/startMoving',
+    desc:'通知机械臂移动到某个点（<b>选配</b>）。支持两种用法：<b>①</b> 指定固定点位 <code>destination</code>；<b>②</b> 指定基座坐标系下的空间坐标集合 <code>points</code>。两者二选一。',
+    params:[
+      {c:'taskId', n:'任务唯一标识', t:'string', r:'Y', d:'任务 ID，每个任务对应唯一 ID', lvl:0},
+      {c:'destination', n:'目的地', t:'string', r:'N', d:'机械臂要移动的点位（机械臂的固定点）', lvl:0},
+      {c:'speed', n:'运行速度', t:'int', r:'N', d:'默认 15（即机械臂以 15% 的速度运行）', lvl:0},
+      {c:'points', n:'空间坐标点集合', t:'List&lt;Point&gt;', r:'N', d:'机械臂要移动的点位集（基座坐标系）', lvl:0},
+      {c:'x', n:'x 轴位置', t:'string', r:'—', d:'单位 mm，如 <code>"123.46"</code>', lvl:1},
+      {c:'y', n:'y 轴位置', t:'string', r:'—', d:'单位 mm，如 <code>"234.56"</code>', lvl:1},
+      {c:'z', n:'z 轴位置', t:'string', r:'—', d:'单位 mm，如 <code>"345.67"</code>', lvl:1},
+      {c:'rx', n:'rx 偏转', t:'string', r:'—', d:'单位 度，如 <code>"0"</code>', lvl:1},
+      {c:'ry', n:'ry 偏转', t:'string', r:'—', d:'单位 度，如 <code>"0"</code>', lvl:1},
+      {c:'rz', n:'rz 偏转', t:'string', r:'—', d:'单位 度，如 <code>"180"</code>', lvl:1}
+    ],
+    reqTabs:[
+      {label:'用法一 · 指定固定点位 destination', code:'{\n  "taskId": "2",\n  "destination": "Toc_get",\n  "speed": "20",\n  "points": null\n}'},
+      {label:'用法二 · 指定空间坐标集合 points', code:'{\n  "taskId": "2",\n  "destination": null,\n  "speed": "20",\n  "points": [\n    {\n      "x": "123.46",\n      "y": "234.56",\n      "z": "345.67",\n      "rx": "0",\n      "ry": "0",\n      "rz": "180"\n    }\n  ]\n}'}
+    ],
+    respParams:R_OK, resp:RES_OK,
+    notes:['<code>points</code> 子字段（x/y/z/rx/ry/rz）在原文中「非空」与「参数说明」均为空，上表说明为按示例推断。']
+  },
+  {
+    id:'i-camera', group:'control', optional:true, name:'控制视觉定位及识别有无', method:'GET', path:'/device/camera/action',
+    desc:'通知视觉进行拍照定位或识别有无（<b>选配</b>）。返回 <code style="font-family:var(--mono)">data</code> 有两种形态：识别有无返回布尔字符串，定位返回坐标串。',
+    params:[
+      {c:'taskId', n:'任务唯一标识', t:'string', r:'Y', d:'任务 ID，每个任务对应唯一 ID'},
+      {c:'command', n:'指令', t:'string', r:'Y', d:'1: 定位<br>2: 识别有无'},
+      {c:'point', n:'当前点位', t:'string', r:'Y', d:'拍照点位，已存在本地'}
+    ],
+    req:'{\n  "taskId": "2",\n  "command": "1",\n  "point": "Toc_cam"\n}',
+    respParams:[
+      {c:'code', n:'状态', t:'int', d:'0 表示成功，1 表示异常，异常时查看 message'},
+      {c:'message', n:'消息', t:'string', d:'提示信息'},
+      {c:'data', n:'返回数据', t:'string', d:'执行结果：识别有无返回 <code>"true"</code>/<code>"false"</code>；定位返回 <code>"x:15,y:20,rz:0.015"</code>'}
+    ],
+    respTabs:[
+      {label:'返回形态一 · 识别有无', code:'{\n  "code": 0,\n  "message": "接口调用成功",\n  "data": "true"\n}'},
+      {label:'返回形态二 · 拍照定位', code:'{\n  "code": 0,\n  "message": "接口调用成功",\n  "data": "x:15,y:20,rz:0.015"\n}'}
+    ],
+    notes:['原文接口方式写作 <code>Get</code>，且请求示例用 <code>destination</code> 字段，与参数表定义的 <code>command</code> 不一致；本文档统一为 <code>GET</code> + <code>command</code>，需厂商确认。']
+  },
+  {
+    id:'i-claw', group:'control', optional:true, name:'控制夹爪移动', method:'POST', path:'/device/claw/startMoving',
+    desc:'通知夹爪开合到指定位置（<b>选配</b>）。',
+    params:[
+      {c:'taskId', n:'任务唯一标识', t:'string', r:'Y', d:'任务 ID，每个任务对应唯一 ID'},
+      {c:'deviceId', n:'夹爪', t:'string', r:'Y', d:'1: 夹爪1<br>2: 夹爪2'},
+      {c:'position', n:'目的地', t:'string', r:'Y', d:'夹爪需要到达的位置'}
+    ],
+    req:'{\n  "taskId": "2",\n  "deviceId": "1",\n  "position": "80"\n}',
+    respParams:R_OK, resp:RES_OK,
+    notes:['原文示例 <code>deviceId</code> 写作 <code>"LM1"</code>，与定义 1/2 不符，本文档示例已改为 <code>"1"</code>。']
+  },
+
+  /* ---------------- 查询类 ---------------- */
+  {
+    id:'i-getAgvState', group:'query', name:'查询 AGV 当前状态信息', method:'GET', path:'/device/agv/getAgvState',
+    desc:'外部系统主动查询 AGV 当前运行状态。<b>无入参</b>。',
+    params:[],
+    respParams:[{c:'state', n:'状态', t:'int', d:'1: idle 未运行/空闲中<br>2: runing 运行中<br>3: charging 充电中<br>4: error 错误'}],
+    resp:'{\n  "state": 1\n}'
+  },
+  {
+    id:'i-getAgvStation', group:'query', name:'查询 AGV 当前位置信息', method:'GET', path:'/device/agv/getAgvStation',
+    desc:'外部系统主动查询 AGV 当前位置。<b>无入参</b>。',
+    params:[],
+    respParams:[{c:'station', n:'当前位置', t:'string', d:'<code>LM1</code>：在某一站点未移动<br><code>LM1-LM2</code>：在 LM1-LM2 之间移动'}],
+    resp:'{\n  "station": "LM1"\n}'
+  },
+  {
+    id:'i-getSlotState', group:'query', name:'查询 AGV 当前库位状态', method:'GET', path:'/device/agv/getSlotState',
+    desc:'外部系统主动查询 AGV 车载库位有无状态。<b>无入参</b>。',
+    params:[],
+    respParams:[{c:'slotState', n:'AGV 库位状态', t:'string', d:'格式 <code>库位号:有/无</code>，多个库位以 <code>;</code> 分隔，如 <code>1:有;2:无;3:有;4:无</code>'}],
+    resp:'{\n  "slotState": "1:有;2:无;3:有;4:无"\n}'
+  },
+
+  /* ---------------- 回调类 ---------------- */
+  {
+    id:'i-taskState', group:'callback', name:'AGV 任务执行状态（回调）', method:'POST', path:'/device/agv/taskState',
+    desc:'AGV 启动任务后，主动回传任务执行状态。这是「一问二答」中的<b>第二答（异步终态）</b>。',
+    params:[
+      {c:'taskId', n:'任务唯一标识', t:'string', r:'Y', d:'任务 ID，每个任务对应唯一 ID'},
+      {c:'runState', n:'运行状态', t:'string', r:'Y', d:'1: RUNING 正在执行任务<br>2: DONE 任务执行完成<br>255: ERROR 任务执行失败'}
+    ],
+    req:'{\n  "taskId": "1",\n  "runState": "1"\n}',
+    respParams:R_OK, resp:RES_OK,
+    notes:['原文参数名称误写为「样本集合」，已按语义修正为「运行状态」。','原文另有一处无标签的游离返回示例含 <code>data.deviceId</code>，语义不明，未纳入正文。']
+  },
+  {
+    id:'i-waitSignal', group:'callback', name:'AGV 通知服务端需要等待下一步信号（回调）', method:'POST', path:'/device/agv/waitSignal',
+    desc:'AGV 到达协同点后通知服务端暂停，等待下一步信号；服务端处理完毕后调用 <code style="font-family:var(--mono)">startAgain</code> 放行。',
+    params:[
+      {c:'taskId', n:'当前任务 ID', t:'string', r:'Y', d:'—'},
+      {c:'agvStation', n:'当前 AGV 位置', t:'string', r:'Y', d:'如 <code>AP1</code>'}
+    ],
+    req:'{\n  "taskId": "1",\n  "agvStation": "AP1"\n}',
+    respParams:R_OK, resp:RES_OK
+  },
+  {
+    id:'i-state', group:'callback', name:'上传 AGV 当前状态信息（回调）', method:'POST', path:'/device/agv/state',
+    desc:'AGV <b>定时（5s）</b>主动上传运行状态。',
+    params:[
+      {c:'state', n:'状态', t:'Integer', r:'Y', d:'1: idle 未运行/空闲中<br>2: runing 运行中<br>3: charging 充电中<br>4: error 错误'},
+      {c:'—', n:'电量', t:'Integer', r:'Y', d:'原文参数代码为空（两个空格），建议命名为 <code>power</code> / <code>battery</code>'}
+    ],
+    req:'{\n  "state": 1\n}',
+    respParams:R_OK, resp:RES_OK,
+    notes:['「电量」字段原文<b>没有参数代码</b>，示例中也未出现，需厂商补充字段名与取值范围。']
+  },
+  {
+    id:'i-station', group:'callback', name:'上传 AGV 当前位置信息（回调）', method:'POST', path:'/device/agv/station',
+    desc:'AGV <b>定时（5s）</b>主动上传当前位置。',
+    params:[{c:'station', n:'当前位置', t:'string', r:'Y', d:'<code>LM1</code>：在某一站点未移动<br><code>LM1-LM2</code>：在 LM1-LM2 之间移动'}],
+    req:'{\n  "station": "LM1"\n}',
+    respParams:R_OK, resp:RES_OK,
+    notes:['原文请求示例给的是 <code>{"state":1}</code>，与参数 <code>station</code> 不符，本文档示例已修正。']
+  },
+  {
+    id:'i-slotState', group:'callback', name:'上传 AGV 当前库位状态（回调）', method:'POST', path:'/device/agv/slotState',
+    desc:'AGV <b>定时（5s）</b>主动上传车载库位有无状态。',
+    params:[{c:'slotState', n:'AGV 库位状态', t:'string', r:'Y', d:'格式 <code>库位号:有/无</code>，多个库位以 <code>;</code> 分隔，如 <code>1:有;2:无;3:有;4:无</code>'}],
+    req:'{\n  "slotState": "1:有;2:无;3:有;4:无"\n}',
+    respParams:R_OK, resp:RES_OK
+  }
+];
+
+/* =========================================================
+   渲染
+   ========================================================= */
+const GROUPS = [
+  {key:'control', title:'三、控制类接口（服务端 → AGV）', dir:'服务端 → AGV', desc:'由外部系统/服务端主动调用，向 AGV 下发指令。'},
+  {key:'query',   title:'四、查询类接口（主动拉取）', dir:'服务端 → AGV', desc:'外部系统主动拉取 AGV 当前状态、位置与库位信息，无入参。'},
+  {key:'callback',title:'五、回调类接口（AGV → 服务端）', dir:'AGV → 服务端', desc:'由 AGV 主动调用外部系统提供的地址，用于定时上报与任务终态通知。需外部系统实现并提供回调地址。'}
+];
+
+const esc = s => String(s);
+function hl(json){
+  if(json == null) json = '';
+  return json
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"([^"\\]*(?:\\.[^"\\]*)*)"(\s*:)?/g, (m, p1, p2) =>
+      p2 ? '<span class="k">"'+p1+'"</span>'+p2 : '<span class="s">"'+p1+'"</span>');
+}
+
+function codeBlock(code, label){
+  const id = 'c' + Math.random().toString(36).slice(2,9);
+  return (label ? `<div class="code-tab">${label}</div>` : '') +
+    `<div class="code-wrap"><button class="copy" data-copy="${id}">复制</button><pre id="${id}">${hl(code)}</pre></div>`;
+}
+
+function paramsTable(list){
+  if(!list || !list.length) return '<div class="empty">无入参</div>';
+  const rows = list.map(p=>{
+    const lvl = p.lvl ? 'lvl'+p.lvl : '';
+    const req = p.r === 'Y' ? '<td class="req y">Y</td>' : (p.r === 'N' ? '<td class="req n">N</td>' : '<td class="req">—</td>');
+    return `<tr class="${lvl?'subrow':''}"><td class="code ${lvl}">${esc(p.c)}</td><td>${esc(p.n)}</td><td class="type">${esc(p.t)}</td>${req}<td>${p.d}</td></tr>`;
+  }).join('');
+  return `<table><thead><tr><th class="code" style="width:168px">参数代码</th><th style="width:190px">参数名称</th><th class="code" style="width:132px">数据格式</th><th style="width:56px;text-align:center">非空</th><th>参数说明</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function respTable(list){
+  const rows = list.map(p=>`<tr><td class="code">${esc(p.c)}</td><td>${esc(p.n)}</td><td class="type">${esc(p.t)}</td><td>${p.d}</td></tr>`).join('');
+  return `<table><thead><tr><th class="code" style="width:168px">参数代码</th><th style="width:190px">参数名称</th><th class="code" style="width:132px">数据格式</th><th>参数说明</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+let seq = 0;
+function cardHtml(it){
+  seq++;
+  const m = it.method.toLowerCase();
+  const notes = (it.notes && it.notes.length)
+    ? `<div class="note">${it.notes.map(n=>'· '+n).join('<br>')}</div>` : '';
+  const reqHtml = it.reqTabs
+    ? it.reqTabs.map(t=>codeBlock(t.code, t.label)).join('<div style="height:10px"></div>')
+    : codeBlock(it.req, null);
+  const respHtml = it.respTabs
+    ? it.respTabs.map(t=>codeBlock(t.code, t.label)).join('<div style="height:10px"></div>')
+    : codeBlock(it.resp, null);
+
+  return `
+  <div class="card" id="${it.id}" data-group="${it.group}"
+       data-search="${[it.name,it.path,it.method,(it.params||[]).map(p=>p.c+' '+p.n).join(' ')].join(' ').toLowerCase()}">
+    <div class="card-head">
+      <div class="card-title">
+        <span class="idx">${String(seq).padStart(2,'0')}</span>
+        <h3>${it.name}</h3>
+        <span class="method ${m}">${it.method}</span>
+        ${it.optional ? '<span class="tag opt">选配</span>' : '<span class="tag">必配</span>'}
+      </div>
+      <div class="path-row">
+        <span class="path">${it.path}</span>
+        <button class="copy" data-copy-text="${it.path}">复制路径</button>
+      </div>
+      <p class="desc">${it.desc}</p>
+    </div>
+    <div class="card-body">
+      <div class="block">
+        <div class="block-label">请求头</div>
+        <div class="empty" style="font-family:var(--mono);color:var(--ink-2)">Content-Type: application/json</div>
+      </div>
+      <div class="block">
+        <div class="block-label">入参定义</div>
+        ${paramsTable(it.params)}
+      </div>
+      ${it.params && it.params.length ? `<div class="block"><div class="block-label">请求示例</div>${reqHtml}</div>` : ''}
+      <div class="block">
+        <div class="block-label">响应参数</div>
+        ${respTable(it.respParams)}
+      </div>
+      <div class="block">
+        <div class="block-label">返回示例</div>
+        ${respHtml}
+      </div>
+      ${notes}
+    </div>
+  </div>`;
+}
+
+// 分组渲染
+const groupsEl = document.getElementById('groups');
+groupsEl.innerHTML = GROUPS.map(g=>{
+  const items = IFACES.filter(i=>i.group===g.key);
+  return `<section id="g-${g.key}">
+    <h2 class="sec">${g.title}</h2>
+    <div class="info" style="margin-bottom:18px;padding:14px 18px;">
+      <p style="margin:0;font-size:13px;"><b>${g.dir}</b>　·　共 ${items.length} 个接口　·　${g.desc}</p>
+    </div>
+    ${items.map(cardHtml).join('')}
+  </section>`;
+}).join('');
+
+// 总表
+const tb = document.querySelector('#masterTable tbody');
+tb.innerHTML = IFACES.map((it,i)=>{
+  const g = {control:'控制',query:'查询',callback:'回调'}[it.group];
+  const plain = it.desc.replace(/<[^>]+>/g,'');
+  const brief = plain.length > 58 ? plain.slice(0,58) + '…' : plain;
+  return `<tr>
+    <td class="code">${String(i+1).padStart(2,'0')}</td>
+    <td><a href="#${it.id}">${it.name}</a>${it.optional?' <span class="tag opt" style="margin-left:4px">选配</span>':''}</td>
+    <td class="code"><span class="method ${it.method.toLowerCase()}" style="font-size:10px">${it.method}</span></td>
+    <td class="code">${it.path}</td>
+    <td class="dir">${g}</td>
+    <td class="brief">${brief}</td>
+  </tr>`;
+}).join('');
+
+// 侧栏
+const navEl = document.getElementById('nav');
+const navGroups = [
+  {title:'文档', items:[{href:'#overview',label:'文档概览'},{href:'#system',label:'系统说明与通讯逻辑'}]},
+  ...GROUPS.map(g=>({
+    title:{control:'控制类',query:'查询类',callback:'回调类'}[g.key],
+    items: IFACES.filter(i=>i.group===g.key).map(i=>({href:'#'+i.id,label:i.name,optional:i.optional}))
+  })),
+  {title:'附录', items:[{href:'#appendix',label:'原文勘误与待确认'}]}
+];
+navEl.innerHTML = navGroups.map(g=>`
+  <div class="nav-group">
+    <p class="nav-title">${g.title}</p>
+    ${g.items.map(i=>`<a href="${i.href}" data-href="${i.href}"><span class="dot"></span><span>${i.label}</span></a>`).join('')}
+  </div>`).join('');
+
+/* =========================================================
+   交互：复制 / 搜索 / 高亮当前章节
+   ========================================================= */
+document.addEventListener('click', e=>{
+  const btn = e.target.closest('.copy');
+  if(!btn) return;
+  let text = btn.dataset.copyText;
+  if(!text){
+    const pre = document.getElementById(btn.dataset.copy);
+    if(pre) text = pre.innerText;
+  }
+  if(!text) return;
+  navigator.clipboard.writeText(text).then(()=>{
+    const old = btn.textContent;
+    btn.textContent = '已复制';
+    setTimeout(()=>btn.textContent = old, 1200);
+  }).catch(()=>{});
+});
+
+const q = document.getElementById('q');
+q.addEventListener('input', ()=>{
+  const kw = q.value.trim().toLowerCase();
+  document.querySelectorAll('.card[data-search]').forEach(c=>{
+    const hit = !kw || c.dataset.search.includes(kw);
+    c.classList.toggle('hidden', !hit);
+  });
+  // 隐藏空分组
+  document.querySelectorAll('section[id^="g-"]').forEach(s=>{
+    const any = [...s.querySelectorAll('.card')].some(c=>!c.classList.contains('hidden'));
+    s.style.display = any ? '' : 'none';
+  });
+  // 侧栏同步过滤
+  document.querySelectorAll('#nav a[data-href^="#i-"]').forEach(a=>{
+    const card = document.querySelector(a.dataset.href);
+    a.classList.toggle('hidden', card && card.classList.contains('hidden'));
+  });
+});
+
+// 滚动高亮
+const links = [...document.querySelectorAll('#nav a')];
+const obs = new IntersectionObserver(entries=>{
+  entries.forEach(en=>{
+    if(en.isIntersecting){
+      links.forEach(a=>a.classList.toggle('active', a.dataset.href === '#'+en.target.id));
+    }
+  });
+},{rootMargin:'-88px 0px -70% 0px', threshold:0});
+document.querySelectorAll('section[id], .card[id]').forEach(el=>obs.observe(el));
+</script>
+</body>
+</html>

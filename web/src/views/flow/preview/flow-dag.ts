@@ -41,6 +41,8 @@ export const NODE_W = 200
 export const NODE_H = 60
 const H_GAP = 110
 const V_GAP = 150
+/** 同层相邻节点（或循环容器）之间的纵向净间距；普通节点层与原先 i * V_GAP 等价 */
+const ROW_GAP = V_GAP - NODE_H
 export const CONTAINER_HEADER_H = 36
 export const CONTAINER_PAD = 16
 const INNER_V_GAP = 24
@@ -166,7 +168,7 @@ export function buildDag(nodes: FlowNodeVO[], runtime?: FlowStepExecutionVO[]): 
   }
   topNodes.forEach((n) => visit(n.nodeId, new Set()))
 
-  // 5. 逐层累计 x：层宽按「容器实际宽度 / 节点宽度」取最大，避免容器侵占下一层
+  // 5. 逐层累计 x 与同层累计 y：宽度和高度都按容器实际尺寸算，避免循环容器压住同层下方节点或侵占下一层
   const byLayer = new Map<number, FlowNodeVO[]>()
   topNodes.forEach((n) => {
     const l = layerOf.get(n.nodeId)!
@@ -180,9 +182,13 @@ export function buildDag(nodes: FlowNodeVO[], runtime?: FlowStepExecutionVO[]): 
     .forEach((l) => {
       const list = byLayer.get(l)!.sort((a, b) => (a.sortNo ?? 0) - (b.sortNo ?? 0))
       let maxW = 0
-      list.forEach((n, i) => {
-        pos.set(n.nodeId, { x: cursorX, y: i * V_GAP })
-        maxW = Math.max(maxW, isLoopContainer(n, bodyIdsOf) ? NODE_W + CONTAINER_PAD * 2 : NODE_W)
+      let cursorY = 0
+      list.forEach((n) => {
+        const isLoop = isLoopContainer(n, bodyIdsOf)
+        pos.set(n.nodeId, { x: cursorX, y: cursorY })
+        maxW = Math.max(maxW, isLoop ? NODE_W + CONTAINER_PAD * 2 : NODE_W)
+        const boxH = isLoop ? containerHeight(bodyIdsOf.get(n.nodeId)!.length) : NODE_H
+        cursorY += boxH + ROW_GAP
       })
       cursorX += maxW + H_GAP
     })
@@ -238,7 +244,7 @@ export function buildDag(nodes: FlowNodeVO[], runtime?: FlowStepExecutionVO[]): 
         x: p.x,
         y: p.y,
         w: NODE_W + CONTAINER_PAD * 2,
-        h: CONTAINER_HEADER_H + Math.max(0, yOffset - INNER_V_GAP) + CONTAINER_PAD * 2,
+        h: containerHeight(sortedBody.length),
         status: statusOf(n.nodeId),
         iterationCount: attach(n.nodeId).iterationCount
       })
@@ -277,6 +283,11 @@ export function buildDag(nodes: FlowNodeVO[], runtime?: FlowStepExecutionVO[]): 
 
 function isLoopContainer(n: FlowNodeVO, bodyIdsOf: Map<string, string[]>): boolean {
   return n.stepType === 'loop' && bodyIdsOf.has(n.nodeId)
+}
+
+function containerHeight(bodyCount: number): number {
+  const bodyH = bodyCount > 0 ? bodyCount * NODE_H + (bodyCount - 1) * INNER_V_GAP : 0
+  return CONTAINER_HEADER_H + bodyH + CONTAINER_PAD * 2
 }
 
 function safeParse(json?: string): any {
