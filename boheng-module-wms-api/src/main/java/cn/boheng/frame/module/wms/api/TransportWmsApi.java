@@ -54,6 +54,22 @@ public interface TransportWmsApi {
     TransportSlotReservationDTO getSlotById(Long slotId);
 
     /**
+     * 按主键或槽位编码解析槽位。纯数字先按主键查，查不到再按编码查。
+     *
+     * @param ref 槽位主键或槽位编码
+     * @return 槽位快照，不存在返回 null
+     */
+    TransportSlotReservationDTO resolveSlot(String ref);
+
+    /**
+     * 按主键或实例编码解析物料。纯数字先按主键查，查不到再按实例编码查。
+     *
+     * @param ref 物料实例主键或实例编码
+     * @return 物料实例主键，不存在返回 null
+     */
+    Long resolveMaterialInstanceId(String ref);
+
+    /**
      * 反查顶层物料实例当前所在的根槽位快照。
      *
      * @param materialInstanceId 物料实例主键

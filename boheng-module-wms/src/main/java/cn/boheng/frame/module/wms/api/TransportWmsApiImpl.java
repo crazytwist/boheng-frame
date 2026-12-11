@@ -79,6 +79,53 @@ public class TransportWmsApiImpl implements TransportWmsApi {
         return slot == null ? null : toDTO(slot);
     }
 
+    /** 按主键或槽位编码解析槽位。 */
+    @Override
+    public TransportSlotReservationDTO resolveSlot(String ref) {
+        if (ref == null || ref.isBlank()) {
+            return null;
+        }
+        String text = ref.trim();
+        if (isIdText(text)) {
+            SlotDO byId = slotMapper.selectById(Long.valueOf(text));
+            if (byId != null) {
+                return toDTO(byId);
+            }
+        }
+        SlotDO byCode = slotMapper.selectBySlotCode(text);
+        return byCode == null ? null : toDTO(byCode);
+    }
+
+    /** 按主键或实例编码解析物料。 */
+    @Override
+    public Long resolveMaterialInstanceId(String ref) {
+        if (ref == null || ref.isBlank()) {
+            return null;
+        }
+        String text = ref.trim();
+        if (isIdText(text)) {
+            MaterialInstanceDO byId = materialInstanceMapper.selectById(Long.valueOf(text));
+            if (byId != null) {
+                return byId.getId();
+            }
+        }
+        MaterialInstanceDO byCode = materialInstanceMapper.selectByInstanceCode(text);
+        return byCode == null ? null : byCode.getId();
+    }
+
+    /** 19 位以内的纯数字才按雪花主键解析，避免把普通编码误当成 ID。 */
+    private static boolean isIdText(String text) {
+        if (text.length() > 19) {
+            return false;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            if (!Character.isDigit(text.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** 反查顶层物料实例当前所在根槽位快照。 */
     @Override
     public TransportSlotReservationDTO getMaterialRootSlot(Long materialInstanceId) {
