@@ -1,4 +1,4 @@
-package cn.boheng.frame.module.transport.simulation.agv;
+package cn.boheng.frame.module.transport.client.agv;
 
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
@@ -11,9 +11,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 
-/** 按 AGV 标准接口向仿真车/真车下发任务或主动查询实时快照。 */
+/** 按《AGV标准接口文档》向车辆下发任务、放行等待，并主动查询实时快照。真车与仿真桩共用这一套协议。 */
 @Component
-public class SimAgvClient {
+public class StandardAgvClient {
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
@@ -30,6 +30,18 @@ public class SimAgvClient {
     /** 按指定车辆接口地址下发 startTask，返回车端同步响应。 */
     public JSONObject startTask(String endpointUrl, JSONObject body) {
         return post(resolveBaseUrl(endpointUrl), "/device/agv/startTask", body);
+    }
+
+    /** 按默认地址下发 startAgain，放行处于 waitSignal 挂起的任务。 */
+    public JSONObject startAgain(String taskId) {
+        return startAgain(defaultBaseUrl, taskId);
+    }
+
+    /** 按指定车辆接口地址下发 startAgain，返回车端同步响应。 */
+    public JSONObject startAgain(String endpointUrl, String taskId) {
+        JSONObject body = new JSONObject();
+        body.set("taskId", taskId);
+        return post(resolveBaseUrl(endpointUrl), "/device/agv/startAgain", body);
     }
 
     /** 主动查询 AGV 运行状态（GET /device/agv/getAgvState）。 */
@@ -90,8 +102,6 @@ public class SimAgvClient {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("查询 AGV 被中断", e);
-        } catch (IllegalStateException e) {
-            throw e;
         } catch (Exception e) {
             throw new IllegalStateException("查询 AGV 失败: " + e.getMessage(), e);
         }

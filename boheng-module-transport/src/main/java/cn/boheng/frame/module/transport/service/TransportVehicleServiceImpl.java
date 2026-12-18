@@ -15,7 +15,7 @@ import cn.boheng.frame.module.transport.dal.dataobject.TransportVehicleSlotDO;
 import cn.boheng.frame.module.transport.dal.mysql.TransportItemMapper;
 import cn.boheng.frame.module.transport.dal.mysql.TransportVehicleMapper;
 import cn.boheng.frame.module.transport.dal.mysql.TransportVehicleSlotMapper;
-import cn.boheng.frame.module.transport.simulation.agv.SimAgvClient;
+import cn.boheng.frame.module.transport.client.agv.StandardAgvClient;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -68,7 +68,7 @@ public class TransportVehicleServiceImpl implements TransportVehicleService {
     @Resource
     private TransportItemMapper itemMapper;
     @Resource
-    private SimAgvClient simAgvClient;
+    private StandardAgvClient standardAgvClient;
 
     @Override
     public PageResult<TransportVehicleRespVO> getVehiclePage(TransportVehiclePageReqVO reqVO) {
@@ -171,17 +171,17 @@ public class TransportVehicleServiceImpl implements TransportVehicleService {
     @Override
     public TransportVehicleRespVO syncSnapshot(Long vehicleId) {
         TransportVehicleDO vehicle = requireVehicle(vehicleId);
-        JSONObject stateJson = simAgvClient.getAgvState(vehicle.getEndpointUrl());
+        JSONObject stateJson = standardAgvClient.getAgvState(vehicle.getEndpointUrl());
         if (stateJson != null) {
             Integer stateCode = stateJson.getInt("state");
             Integer battery = extractBattery(stateJson);
             onVehicleState(vehicle.getVehicleCode(), stateCode, battery);
         }
-        JSONObject stationJson = simAgvClient.getAgvStation(vehicle.getEndpointUrl());
+        JSONObject stationJson = standardAgvClient.getAgvStation(vehicle.getEndpointUrl());
         if (stationJson != null && StrUtil.isNotBlank(stationJson.getStr("station"))) {
             onVehicleStation(vehicle.getVehicleCode(), stationJson.getStr("station"));
         }
-        JSONObject slotJson = simAgvClient.getSlotState(vehicle.getEndpointUrl());
+        JSONObject slotJson = standardAgvClient.getSlotState(vehicle.getEndpointUrl());
         if (slotJson != null && StrUtil.isNotBlank(slotJson.getStr("slotState"))) {
             onVehicleSlotState(vehicle.getVehicleCode(), slotJson.getStr("slotState"));
         }

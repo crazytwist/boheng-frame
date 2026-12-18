@@ -14,7 +14,8 @@ import cn.boheng.frame.module.transport.dal.mysql.TransportOperationMapper;
 import cn.boheng.frame.module.transport.dal.mysql.TransportOrderMapper;
 import cn.boheng.frame.module.transport.dal.mysql.TransportRequestMapper;
 import cn.boheng.frame.module.transport.dal.mysql.TransportRouteConfigMapper;
-import cn.boheng.frame.module.transport.simulation.agv.SimAgvClient;
+import cn.boheng.frame.module.transport.dal.mysql.TransportVehicleMapper;
+import cn.boheng.frame.module.transport.client.agv.StandardAgvClient;
 import cn.boheng.frame.module.wms.api.TransportWmsApi;
 import cn.hutool.json.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -57,11 +58,13 @@ public class TransportOrderDispatchService {
     @Resource
     private TransportRouteConfigMapper routeConfigMapper;
     @Resource
+    private TransportVehicleMapper vehicleMapper;
+    @Resource
     private TransportVehicleService vehicleService;
     @Resource
     private TransportWmsApi transportWmsApi;
     @Resource
-    private SimAgvClient simAgvClient;
+    private StandardAgvClient standardAgvClient;
     @Resource
     private TransactionTemplate transactionTemplate;
 
@@ -95,22 +98,141 @@ public class TransportOrderDispatchService {
         }
     }
 
-    /** 处理 AGV waitSignal 回调，只记录等待站点，不结束任务。 */
+    /**
+     * 处理 AGV waitSignal 回调：记录协同等待，完成门禁协同后下发 startAgain 放行。
+     * 回调线程只落等待状态，放行在异步线程执行，避免卡住车端上报。
+     */
     public void onWaitSignal(String taskId, String station) {
         TransportOrderDO located = TenantUtils.executeIgnore(() ->
                 orderMapper.selectOne(TransportOrderDO::getOrderNo, taskId));
         if (located == null) {
             return;
         }
-        TenantUtils.execute(located.getTenantId(), () -> {
-            TransportOperationDO operation = findOperation(located.getId());
-            if (operation == null || isTerminal(operation.getStatus())) {
-                return;
+        Boolean shouldResume = TenantUtils.execute(located.getTenantId(),
+                () -> markWaitingExternal(located.getId(), station));
+        if (!Boolean.TRUE.equals(shouldResume)) {
+            return;
+        }
+        relayExecutor.submit(() -> {
+            try {
+                TenantUtils.execute(located.getTenantId(), () -> resumeAfterWait(located.getId(), station));
+            } catch (RuntimeException ex) {
+                log.warn("[transport] 任务 {} 在站点 {} 放行失败: {}", taskId, station, ex.getMessage());
+                TenantUtils.execute(located.getTenantId(),
+                        () -> markFailed(located.getId(), "AGV_RESUME_FAILED", ex.getMessage()));
             }
-            operation.setStatus(TransportOperationStatus.WAITING_EXTERNAL.name());
-            operation.setWaitingStationCode(station);
-            operationMapper.updateById(operation);
         });
+    }
+
+    /** 将复合动作切到 WAITING_EXTERNAL；同一站点重复 waitSignal 不再二次放行。 */
+    private boolean markWaitingExternal(Long orderId, String station) {
+        TransportOrderDO order = orderMapper.selectById(orderId);
+        if (order == null || "COMPLETED".equals(order.getStatus()) || "FAILED".equals(order.getStatus())) {
+            return false;
+        }
+        TransportOperationDO operation = findOperation(orderId);
+        if (operation == null || isTerminal(operation.getStatus())) {
+            return false;
+        }
+        if (TransportOperationStatus.WAITING_EXTERNAL.name().equals(operation.getStatus())
+                && stationEquals(operation.getWaitingStationCode(), station)) {
+            return false;
+        }
+        operation.setStatus(TransportOperationStatus.WAITING_EXTERNAL.name());
+        operation.setWaitingStationCode(station);
+        operationMapper.updateById(operation);
+        return true;
+    }
+
+    /**
+     * 协同放行：路线要求过门时先记开门台账，再向车端发 startAgain，并把主动作恢复为 RUNNING。
+     */
+    private void resumeAfterWait(Long orderId, String station) {
+        TransportOrderDO order = orderMapper.selectById(orderId);
+        if (order == null || "COMPLETED".equals(order.getStatus()) || "FAILED".equals(order.getStatus())) {
+            return;
+        }
+        TransportOperationDO operation = findOperation(orderId);
+        if (operation == null || isTerminal(operation.getStatus())) {
+            return;
+        }
+        if (hasSucceededResume(orderId, station)) {
+            return;
+        }
+        TransportRouteConfigDO route = routeConfigMapper.selectEnabledByCode(order.getRouteCode());
+        if (route != null && Boolean.TRUE.equals(route.getDoorRequired())) {
+            recordSucceededSideOperation(order, operation, TransportOperationType.OPEN_DOOR, "DOOR",
+                    order.getOrderNo() + ":DOOR:" + defaultStation(station), 20);
+        }
+        TransportVehicleDO vehicle = order.getPrimaryExecutorId() == null
+                ? null : vehicleMapper.selectById(order.getPrimaryExecutorId());
+        String endpointUrl = vehicle == null ? null : vehicle.getEndpointUrl();
+        JSONObject ack = standardAgvClient.startAgain(endpointUrl, order.getOrderNo());
+        if (ack.getInt("code", 1) != 0) {
+            markFailed(orderId, "AGV_RESUME_REJECTED", ack.getStr("message", "AGV 拒绝继续执行"));
+            return;
+        }
+        recordSucceededSideOperation(order, operation, TransportOperationType.RESUME_TASK, "AGV",
+                order.getOrderNo() + ":RESUME:" + defaultStation(station), 30);
+        operation.setStatus(TransportOperationStatus.RUNNING.name());
+        operationMapper.updateById(operation);
+        log.info("[transport] 任务 {} 已在站点 {} 完成协同并下发 startAgain", order.getOrderNo(), station);
+    }
+
+    /** 记录开门或放行这类协同动作台账，已存在同幂等键则跳过。 */
+    private void recordSucceededSideOperation(TransportOrderDO order, TransportOperationDO parent,
+                                              TransportOperationType type, String executorType,
+                                              String idempotencyKey, int seqOffset) {
+        TransportOperationDO existing = operationMapper.selectOne(new LambdaQueryWrapper<TransportOperationDO>()
+                .eq(TransportOperationDO::getIdempotencyKey, idempotencyKey)
+                .last("LIMIT 1"));
+        if (existing != null) {
+            return;
+        }
+        int parentSeq = parent.getOperationSeq() == null ? 10 : parent.getOperationSeq();
+        TransportOperationDO side = TransportOperationDO.builder()
+                .operationNo(order.getOrderNo() + "-" + type.name())
+                .orderId(order.getId())
+                .itemId(parent.getItemId())
+                .cycleNo(parent.getCycleNo())
+                .operationSeq(parentSeq + seqOffset)
+                .operationType(type.name())
+                .executorType(executorType)
+                .executorId(parent.getExecutorId())
+                .waitingStationCode(parent.getWaitingStationCode())
+                .idempotencyKey(idempotencyKey)
+                .status(TransportOperationStatus.SUCCEEDED.name())
+                .attempt(1)
+                .maxAttempts(1)
+                .startedAt(LocalDateTime.now())
+                .finishedAt(LocalDateTime.now())
+                .version(0)
+                .build();
+        operationMapper.insert(side);
+    }
+
+    /** 判断该站点是否已经成功下发过 startAgain。 */
+    private boolean hasSucceededResume(Long orderId, String station) {
+        TransportOrderDO order = orderMapper.selectById(orderId);
+        if (order == null) {
+            return false;
+        }
+        TransportOperationDO resume = operationMapper.selectOne(new LambdaQueryWrapper<TransportOperationDO>()
+                .eq(TransportOperationDO::getOrderId, orderId)
+                .eq(TransportOperationDO::getOperationType, TransportOperationType.RESUME_TASK.name())
+                .eq(TransportOperationDO::getIdempotencyKey,
+                        order.getOrderNo() + ":RESUME:" + defaultStation(station))
+                .eq(TransportOperationDO::getStatus, TransportOperationStatus.SUCCEEDED.name())
+                .last("LIMIT 1"));
+        return resume != null;
+    }
+
+    private static boolean stationEquals(String left, String right) {
+        return defaultStation(left).equals(defaultStation(right));
+    }
+
+    private static String defaultStation(String station) {
+        return station == null || station.isBlank() ? "UNKNOWN" : station.trim();
     }
 
     private void dispatch(Long orderId) {
@@ -143,7 +265,7 @@ public class TransportOrderDispatchService {
 
         JSONObject ack;
         try {
-            ack = simAgvClient.startTask(envelope.endpointUrl(), envelope.body());
+            ack = standardAgvClient.startTask(envelope.endpointUrl(), envelope.body());
         } catch (RuntimeException ex) {
             transactionTemplate.executeWithoutResult(status -> markFailed(orderId, "AGV_UNREACHABLE", ex.getMessage()));
             throw ex;
